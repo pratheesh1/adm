@@ -9,6 +9,7 @@ edges while maintaining the distance constraint.
 import networkx as nx
 from itertools import combinations
 import time
+import matplotlib.pyplot as plt
 
 
 class Maze:
@@ -91,6 +92,64 @@ def brute_force_edge_removal(maze: Maze, max_iterations=None):
     return refined_maze, edges_removed, iteration
 
 
+def visualize_before_after(original_maze: Maze, refined_maze: Maze, title_prefix=""):
+    """
+    Visualize the original and refined mazes side-by-side as graphs.
+
+    Args:
+        original_maze: Original maze (Maze object)
+        refined_maze: Refined maze after brute force (Maze object)
+        title_prefix: Optional prefix for the title
+    """
+    original_graph = original_maze.graph
+    refined_graph = refined_maze.graph
+
+    # Create figure with two subplots
+    fig, axes = plt.subplots(1, 2, figsize=(16, 7), dpi=100)
+    fig.patch.set_facecolor("#ffffff")
+
+    # Node positions (same for both graphs for comparison)
+    pos = {(r, c): (c, -r) for r, c in original_graph.nodes()}
+
+    # Draw original maze
+    ax_orig = axes[0]
+    ax_orig.set_facecolor("#fafafa")
+    nx.draw_networkx_edges(
+        original_graph, pos=pos, ax=ax_orig, edge_color="#94a3b8", width=2.5, alpha=0.8
+    )
+    nx.draw_networkx_nodes(
+        original_graph, pos=pos, ax=ax_orig, node_size=120, node_color="#2563eb",
+        edgecolors="white", linewidths=2
+    )
+    ax_orig.set_aspect("equal")
+    ax_orig.set_title(
+        f"{title_prefix}Original Maze\n({len(original_graph.edges())} edges)",
+        fontsize=14, fontweight="bold", pad=15
+    )
+    ax_orig.axis("off")
+
+    # Draw refined maze
+    ax_ref = axes[1]
+    ax_ref.set_facecolor("#fafafa")
+    nx.draw_networkx_edges(
+        refined_graph, pos=pos, ax=ax_ref, edge_color="#10b981", width=2.5, alpha=0.8
+    )
+    nx.draw_networkx_nodes(
+        refined_graph, pos=pos, ax=ax_ref, node_size=120, node_color="#2563eb",
+        edgecolors="white", linewidths=2
+    )
+    ax_ref.set_aspect("equal")
+    edges_removed = len(original_graph.edges()) - len(refined_graph.edges())
+    ax_ref.set_title(
+        f"Refined Maze (Brute Force)\n({len(refined_graph.edges())} edges, -{edges_removed} removed)",
+        fontsize=14, fontweight="bold", pad=15
+    )
+    ax_ref.axis("off")
+
+    plt.tight_layout()
+    return fig
+
+
 def brute_force_exhaustive_subsets(maze: Maze, max_edges_to_remove=None):
     """
     More thorough brute force: try all possible edge subsets (exponential).
@@ -148,11 +207,54 @@ def brute_force_exhaustive_subsets(maze: Maze, max_edges_to_remove=None):
 
 
 def run_baseline_demo():
-    """Run brute force algorithms on example maze."""
+    """Run brute force algorithms on example mazes."""
 
-    # Example maze from visualization
+    # Example 1: 3x3 maze from the prompt
+    print("=" * 70)
+    print("EXAMPLE 1: 3×3 Maze (from Problem Prompt)")
+    print("=" * 70)
+
+    M_edges_3x3 = [
+        ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)),
+        ((2,1),(2,2)), ((2,2),(2,3)),
+        ((2,1),(3,1)), ((2,2),(3,2)),
+        ((3,1),(3,2)), ((3,2),(3,3)),
+    ]
+
+    maze_3x3 = Maze(grid_graph(3, 3, M_edges_3x3))
+    print(f"Original maze has {len(maze_3x3.graph.edges())} edges\n")
+
+    # Run greedy edge removal
+    print("=== Greedy Edge Removal (Brute Force Approach) ===")
+    start = time.time()
+    refined_3x3, removed_3x3, iterations_3x3 = brute_force_edge_removal(maze_3x3)
+    time_3x3 = time.time() - start
+
+    print(f"Edges removed: {removed_3x3}")
+    print(f"Final edges: {len(refined_3x3.graph.edges())}")
+    print(f"Iterations: {iterations_3x3}")
+    print(f"Time: {time_3x3:.4f} seconds")
+    print(f"Valid: {maze_3x3.check(refined_3x3)}\n")
+
+    # Visualize before and after for 3x3
+    print("Generating visualization for 3×3 example...")
+    fig_3x3 = visualize_before_after(maze_3x3, refined_3x3, "3×3 Example - Brute Force - ")
+    fig_3x3.savefig(
+        "/Users/pratheesh/Downloads/adm_cmpt360/brute_force_3x3_result.png",
+        dpi=150,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+    print("Visualization saved to: brute_force_3x3_result.png\n")
+    plt.close(fig_3x3)
+
+    # Example 2: 5x5 maze from visualization
+    print("=" * 70)
+    print("EXAMPLE 2: 5×5 Maze")
+    print("=" * 70)
+
     n, m = 5, 5
-    E = [
+    E_5x5 = [
         ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)), ((1,4),(2,4)), ((1,5),(2,5)),
         ((2,1),(2,2)), ((2,2),(2,3)), ((2,3),(2,4)), ((2,4),(2,5)),
         ((2,1),(3,1)), ((2,3),(3,3)), ((2,5),(3,5)),
@@ -163,21 +265,44 @@ def run_baseline_demo():
         ((5,1),(5,2)), ((5,2),(5,3)), ((5,3),(5,4)), ((5,4),(5,5)),
     ]
 
-    maze = Maze(grid_graph(n, m, E))
-    print(f"Original maze has {len(maze.graph.edges())} edges\n")
+    maze_5x5 = Maze(grid_graph(n, m, E_5x5))
+    print(f"Original maze has {len(maze_5x5.graph.edges())} edges\n")
 
     # Run greedy edge removal
     print("=== Greedy Edge Removal (Brute Force Approach) ===")
     start = time.time()
-    refined1, removed1, iterations1 = brute_force_edge_removal(maze)
-    time1 = time.time() - start
+    refined_5x5, removed_5x5, iterations_5x5 = brute_force_edge_removal(maze_5x5)
+    time_5x5 = time.time() - start
 
-    print(f"Edges removed: {removed1}")
-    print(f"Final edges: {len(refined1.graph.edges())}")
-    print(f"Iterations: {iterations1}")
-    print(f"Time: {time1:.4f} seconds")
-    print(f"Valid: {maze.check(refined1)}\n")
+    print(f"Edges removed: {removed_5x5}")
+    print(f"Final edges: {len(refined_5x5.graph.edges())}")
+    print(f"Iterations: {iterations_5x5}")
+    print(f"Time: {time_5x5:.4f} seconds")
+    print(f"Valid: {maze_5x5.check(refined_5x5)}\n")
+
+    # Visualize before and after for 5x5
+    print("Generating visualization for 5×5 example...")
+    fig_5x5 = visualize_before_after(maze_5x5, refined_5x5, "5×5 Example - Brute Force - ")
+    fig_5x5.savefig(
+        "/Users/pratheesh/Downloads/adm_cmpt360/brute_force_5x5_result.png",
+        dpi=150,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+    print("Visualization saved to: brute_force_5x5_result.png\n")
+    plt.close(fig_5x5)
+
+    # Summary
+    print("=" * 70)
+    print("SUMMARY")
+    print("=" * 70)
+    print(f"3×3 Maze: {len(maze_3x3.graph.edges())} → {len(refined_3x3.graph.edges())} edges "
+          f"(removed {removed_3x3}, {time_3x3:.4f}s)")
+    print(f"5×5 Maze: {len(maze_5x5.graph.edges())} → {len(refined_5x5.graph.edges())} edges "
+          f"(removed {removed_5x5}, {time_5x5:.4f}s)")
+    print("=" * 70 + "\n")
 
 
 if __name__ == "__main__":
     run_baseline_demo()
+    plt.show()
