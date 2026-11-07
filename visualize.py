@@ -23,37 +23,48 @@ class Maze:
     def draw(self, ax=None, title=None):
         """Draw the maze as a grid of walls."""
         if ax is None:
-            _, ax = plt.subplots(figsize=(4, 4))
+            _, ax = plt.subplots(figsize=(10, 10), dpi=100)
         nodes = list(self.graph.nodes())
         n = max(r for r, _ in nodes)
         m = max(c for _, c in nodes)
         G = self.graph
         ax.set_aspect("equal")
+        ax.set_facecolor("#fafafa")
         ax.axis("off")
         if title:
-            ax.set_title(title)
+            ax.set_title(title, fontsize=18, fontweight="bold", pad=20)
+
+        wall_color = "#1a1a1a"
+        wall_width = 4
+
         for r in range(1, n + 1):
             for c in range(1, m + 1):
                 if c == m or not G.has_edge((r, c), (r, c + 1)):
-                    ax.plot([c + .5, c + .5], [-r - .5, -r + .5], "k", lw=3)
+                    ax.plot([c + .5, c + .5], [-r - .5, -r + .5], color=wall_color, lw=wall_width, solid_capstyle="round")
                 if r == n or not G.has_edge((r, c), (r + 1, c)):
-                    ax.plot([c - .5, c + .5], [-r - .5, -r - .5], "k", lw=3)
-        ax.plot([.5, m + .5], [-.5, -.5], "k", lw=3)
-        ax.plot([.5, .5], [-n - .5, -.5], "k", lw=3)
-        ax.scatter([c for r, c in nodes], [-r for r, _ in nodes], s=20, c="k", zorder=3)
+                    ax.plot([c - .5, c + .5], [-r - .5, -r - .5], color=wall_color, lw=wall_width, solid_capstyle="round")
+
+        ax.plot([.5, m + .5], [-.5, -.5], color=wall_color, lw=wall_width, solid_capstyle="round")
+        ax.plot([.5, .5], [-n - .5, -.5], color=wall_color, lw=wall_width, solid_capstyle="round")
+        ax.scatter([c for r, c in nodes], [-r for r, _ in nodes], s=60, c="#2563eb", zorder=3, edgecolors="white", linewidth=2)
+
+        ax.set_xlim(0, m + 1)
+        ax.set_ylim(-n - 1, 0)
         return ax
 
     def draw_graph(self, ax=None, title=None):
         """Draw the graph itself: nodes at grid positions, edges as line segments."""
         if ax is None:
-            _, ax = plt.subplots(figsize=(4, 4))
+            _, ax = plt.subplots(figsize=(10, 10), dpi=100)
         G = self.graph
         pos = {(r, c): (c, -r) for r, c in G.nodes()}
-        nx.draw(G, pos=pos, ax=ax, node_size=60, node_color="k",
-                edge_color="gray", width=2)
+        ax.set_facecolor("#fafafa")
+        nx.draw_networkx_edges(G, pos=pos, ax=ax, edge_color="#94a3b8", width=2.5, alpha=0.8)
+        nx.draw_networkx_nodes(G, pos=pos, ax=ax, node_size=120, node_color="#2563eb", edgecolors="white", linewidths=2)
         ax.set_aspect("equal")
         if title:
-            ax.set_title(title)
+            ax.set_title(title, fontsize=18, fontweight="bold", pad=20)
+        ax.axis("off")
         return ax
 
 
@@ -110,6 +121,12 @@ E = [
 
 maze = Maze(grid_graph(n, m, E))
 
-maze.draw_graph()
+fig, axes = plt.subplots(1, 2, figsize=(16, 8), dpi=100)
+fig.patch.set_facecolor("#ffffff")
+
+maze.draw(axes[0], "Maze Structure")
+maze.draw_graph(axes[1], "Graph Representation")
+
 plt.tight_layout()
+plt.savefig("/Users/pratheesh/Downloads/adm_cmpt360/maze_visualization.png", dpi=150, bbox_inches="tight", facecolor="white")
 plt.show()
