@@ -134,6 +134,13 @@ def visualize_before_after(original_maze: Maze, refined_maze: Maze, title_prefix
     nx.draw_networkx_edges(
         refined_graph, pos=pos, ax=ax_ref, edge_color="#10b981", width=2.5, alpha=0.8
     )
+    # Removed edges: dashed red
+    removed_edges = [e for e in original_graph.edges() if not refined_graph.has_edge(*e)]
+    if removed_edges:
+        nx.draw_networkx_edges(
+            original_graph, pos=pos, ax=ax_ref, edgelist=removed_edges,
+            edge_color="#ef4444", width=2, alpha=0.7, style="dashed"
+        )
     nx.draw_networkx_nodes(
         refined_graph, pos=pos, ax=ax_ref, node_size=120, node_color="#2563eb",
         edgecolors="white", linewidths=2
@@ -141,7 +148,7 @@ def visualize_before_after(original_maze: Maze, refined_maze: Maze, title_prefix
     ax_ref.set_aspect("equal")
     edges_removed = len(original_graph.edges()) - len(refined_graph.edges())
     ax_ref.set_title(
-        f"Refined Maze (Brute Force)\n({len(refined_graph.edges())} edges, -{edges_removed} removed)",
+        f"Refined Maze (Brute Force)\n({len(refined_graph.edges())} edges, -{edges_removed} removed, dashed red)",
         fontsize=14, fontweight="bold", pad=15
     )
     ax_ref.axis("off")
