@@ -1,189 +1,95 @@
 """
-Faster algorithm for maze refinement using BFS-based edge prioritization.
+DFS-timestamp maze refinement for 3D mazes.
 
-Strategy: Instead of trying all edges randomly, prioritize removal of edges
-that are likely redundant based on their impact on shortest paths.
+Finds a subgraph G' of G with few edges such that
+    d_G'(u, v) <= d_G(u, v) + 2   for all vertices u, v.
+
+1. DFS from the smallest vertex. Its spanning tree stays in G', so G' is
+   connected; only non-tree edges are candidates for removal.
+2. In an undirected DFS every non-tree edge is a back edge. Discovery times
+   orient it as (ancestor, descendant), and it closes a fundamental cycle of
+   length depth[b] - depth[a] + 1. Shortest cycles are tried first.
+3. Removing (a, b) changes distances from a source s only if
+   |d(s, a) - d(s, b)| = 1, so only those BFS rows are recomputed.
+4. Removing edges never shortens a distance, so an edge that cannot be removed
+   now never can be: one pass gives a maximal (not always maximum) removal set.
+
+Time: O(V(V + E)) for the distances, plus O(k(V + E)) per back edge, where
+k <= V is the number of affected sources.
 """
 
-import networkx as nx
-from collections import defaultdict
-import time
-
-from maze_inputs import MAZE_3X3, adjacency_to_graph
+from collections import deque
 
 
-class Maze:
-    """A grid-based maze wrapping a networkx graph. Nodes are 1-indexed (row, col)."""
-
-    def __init__(self, graph: nx.Graph):
-        self.graph = graph
-
-    def check(self, refined: "Maze") -> bool:
-        """Return True if `refined` is connected and d_R(u,v) <= d_M(u,v) + 2 for all pairs."""
-        R, M = refined.graph, self.graph
-        if not nx.is_connected(R):
-            return False
-        dM = dict(nx.all_pairs_shortest_path_length(M))
-        dR = dict(nx.all_pairs_shortest_path_length(R))
-        return all(
-            dR[u][v] <= dM[u][v] + 2
-            for u in M for v in M if v in dM[u]
-        )
-
-
-def grid_graph(n, m, edges):
-    """Build a graph on the n x m grid with the given edges."""
-    G = nx.Graph()
-    G.add_nodes_from((r, c) for r in range(1, n + 1) for c in range(1, m + 1))
-    G.add_edges_from(edges)
-    return G
-
-
-def count_shortest_paths_using_edge(G, edge, source, target):
-    """Count how many shortest paths between source and target use the given edge."""
-    if not nx.has_path(G, source, target):
-        return 0
-
-    dist = nx.shortest_path_length(G, source, target)
-    count = 0
-
-    # Find all shortest paths
-    try:
-        for path in nx.all_shortest_paths(G, source, target):
-            # Check if edge is in this path
-            for i in range(len(path) - 1):
-                if (path[i], path[i+1]) == edge or (path[i+1], path[i]) == edge:
-                    count += 1
-                    break
-    except nx.NetworkXNoPath:
-        pass
-
-    return count
-
-
-def faster_maze_refinement_edge_priority(maze: Maze):
+def refine_3d(G):
     """
-    Faster algorithm using edge criticality scoring.
+    Refine a 3D maze.
 
-    Edges are scored based on:
-    1. How many shortest paths they participate in
-    2. How many node pairs they connect (betweenness)
-    Lower-scoring edges are tried for removal first.
-
-    Args:
-        maze: Original maze (Maze object)
-
-    Returns:
-        Tuple of (refined_maze, num_edges_removed, iterations)
+    G:       connected maze as an adjacency list {(x, y, z): [neighbours]}
+    returns: G' as an adjacency list (G is not modified)
     """
-    M = maze.graph
-    current_graph = M.copy()
-    edges_removed = 0
-    iterations = 0
+    if not G:
+        return {}
+    if any(len(v) != 3 for v in G):
+        raise ValueError("3D vertices must be (x, y, z)")
 
-    while True:
-        iterations += 1
-        dM = dict(nx.all_pairs_shortest_path_length(M))
+    R = {v: set(G[v]) for v in G}
 
-        # Score edges by criticality (lower = easier to remove)
-        edge_scores = {}
-        for edge in current_graph.edges():
-            # Count shortest path pairs that use this edge
-            usage_count = 0
-            for u in M.nodes():
-                for v in M.nodes():
-                    if u < v and v in dM[u]:  # Only count once per pair
-                        # Quick test: if edge connects u-v component, it's critical
-                        test_graph = current_graph.copy()
-                        test_graph.remove_edge(*edge)
-                        if not nx.has_path(test_graph, u, v):
-                            usage_count += 100  # Bridge edge
-                        else:
-                            new_dist = nx.shortest_path_length(test_graph, u, v)
-                            # Score based on distance increase
-                            usage_count += max(0, new_dist - dM[u][v])
+    def bfs(s):
+        """Distances from s in the current R."""
+        dist = {s: 0}
+        queue = deque([s])
+        while queue:
+            u = queue.popleft()
+            for v in R[u]:
+                if v not in dist:
+                    dist[v] = dist[u] + 1
+                    queue.append(v)
+        return dist
 
-            edge_scores[edge] = usage_count
-
-        # Sort edges by score (ascending)
-        sorted_edges = sorted(edge_scores.items(), key=lambda x: x[1])
-
-        removed_this_round = False
-        for edge, score in sorted_edges:
-            # Try to remove this edge
-            test_graph = current_graph.copy()
-            test_graph.remove_edge(*edge)
-
-            test_maze = Maze(test_graph)
-            if maze.check(test_maze):
-                current_graph = test_graph
-                edges_removed += 1
-                removed_this_round = True
+    # Iterative DFS with discovery timestamps.
+    root = min(G)
+    disc, parent, depth = {root: 0}, {root: None}, {root: 0}
+    stack = [(root, iter(sorted(G[root])))]
+    while stack:
+        u, neighbours = stack[-1]
+        for v in neighbours:
+            if v not in disc:                          # tree edge (u, v)
+                disc[v] = len(disc)
+                parent[v], depth[v] = u, depth[u] + 1
+                stack.append((v, iter(sorted(G[v]))))
                 break
+        else:                                          # u is finished
+            stack.pop()
+    if len(disc) != len(G):
+        raise ValueError("maze must be connected")
 
-        if not removed_this_round:
-            break
+    # Back edges (a = ancestor, b = descendant), shortest cycle first.
+    back_edges = sorted(
+        (depth[b] - depth[a] + 1, a, b)
+        for a in G for b in G[a]
+        if disc[a] < disc[b] and parent[b] != a
+    )
 
-    refined_maze = Maze(current_graph)
-    return refined_maze, edges_removed, iterations
+    dist_G = {s: bfs(s) for s in G}                    # R equals G here
+    dist_R = dict(dist_G)
 
-
-def faster_maze_refinement_batch(maze: Maze, batch_size=5):
-    """
-    Batch removal approach: try removing multiple non-adjacent edges at once.
-
-    Args:
-        maze: Original maze (Maze object)
-        batch_size: How many edges to try removing in parallel
-
-    Returns:
-        Tuple of (refined_maze, num_edges_removed)
-    """
-    M = maze.graph
-    current_graph = M.copy()
-    edges_removed = 0
-
-    while True:
-        removed_this_round = False
-        edges = list(current_graph.edges())
-
-        # Try removing edges in small batches
-        for i in range(len(edges)):
-            test_graph = current_graph.copy()
-            test_graph.remove_edge(*edges[i])
-
-            test_maze = Maze(test_graph)
-            if maze.check(test_maze):
-                current_graph = test_graph
-                edges_removed += 1
-                removed_this_round = True
+    for _, a, b in back_edges:
+        R[a].remove(b)
+        R[b].remove(a)
+        new_rows, valid = {}, True
+        for s in G:
+            if abs(dist_R[s][a] - dist_R[s][b]) != 1:
+                continue                               # row cannot change
+            row = bfs(s)
+            if any(row[v] > dist_G[s][v] + 2 for v in G):
+                valid = False
                 break
+            new_rows[s] = row
+        if valid:
+            dist_R.update(new_rows)
+        else:
+            R[a].add(b)
+            R[b].add(a)
 
-        if not removed_this_round:
-            break
-
-    refined_maze = Maze(current_graph)
-    return refined_maze, edges_removed
-
-
-def run_faster_demo():
-    """Run faster algorithms on example maze."""
-
-    maze = Maze(adjacency_to_graph(MAZE_3X3))
-    print(f"Original maze has {len(maze.graph.edges())} edges\n")
-
-    # Run edge priority algorithm
-    print("=== Faster Algorithm: Edge Priority Scoring ===")
-    start = time.time()
-    refined, removed, iterations = faster_maze_refinement_edge_priority(maze)
-    elapsed = time.time() - start
-
-    print(f"Edges removed: {removed}")
-    print(f"Final edges: {len(refined.graph.edges())}")
-    print(f"Iterations: {iterations}")
-    print(f"Time: {elapsed:.4f} seconds")
-    print(f"Valid: {maze.check(refined)}\n")
-
-
-if __name__ == "__main__":
-    run_faster_demo()
+    return {v: [w for w in G[v] if w in R[v]] for v in G}

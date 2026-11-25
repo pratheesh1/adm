@@ -1,0 +1,383 @@
+% Report for CMPT 360, Option 1: Refining a Maze.
+% Layout follows the CCCG-style papers in samples/: two columns, abstract,
+% numbered sections, conclusion, references, then appendix.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage[margin=0.75in,columnsep=0.3in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\graphicspath{{../}}
+
+% Sans-serif headings, as in the CCCG samples
+\titleformat{\section}{\sffamily\bfseries\large}{\thesection}{1em}{}
+\titleformat{\subsection}{\sffamily\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{1.4ex plus .5ex}{.8ex}
+\titlespacing*{\subsection}{0pt}{1.1ex plus .4ex}{.5ex}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{observation}[theorem]{Observation}
+\crefname{observation}{Observation}{Observations}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\newcommand{\dM}{d_M}
+\newcommand{\dR}{d_R}
+\newcommand{\todo}[1]{\textit{[To be completed: #1]}}
+
+\title{\sffamily\bfseries Refining a Maze with Additive Stretch Two}
+\author{Pratheesh Soman\\ \small CMPT 360 Algorithm Design Module, Option 1}
+\date{}
+
+\begin{document}
+
+\twocolumn[
+\maketitle
+\begin{center}
+\begin{minipage}{0.85\textwidth}
+\small
+\textbf{Abstract.}
+A maze of size $n\times m$ is a connected subgraph $M$ of the $n\times m$ grid
+graph. We study the problem of finding a \emph{refined maze} $R\subseteq M$ with
+the minimum number of edges such that $\dR(u,v)\le \dM(u,v)+2$ for every pair
+of vertices $u,v$. We first give an exact baseline that enumerates edge subsets
+in order of decreasing number of removed edges and returns the first feasible one, prove it
+correct, and show it runs in $O(2^{E}V^{2})$ time. We then analyse a greedy
+edge-removal variant: it always returns a feasible, inclusion-minimal
+refinement in polynomial time but is not guaranteed to be optimal. Experiments
+show the exact search is limited to mazes of about $20$ vertices, while the
+greedy variant reaches $10\times10$ mazes in a few seconds and matched the
+optimum on $49$ of $50$ random $3\times4$ mazes.
+
+\smallskip
+\textbf{Keywords:} grid graphs, additive spanners, exhaustive search, greedy algorithms.
+\end{minipage}
+\end{center}
+\vspace{1.5em}
+]
+
+%----------------------------------------------------------------------------
+\section{Introduction}
+%----------------------------------------------------------------------------
+
+Mazes are a classic object in recreational and algorithmic graph theory: random spanning trees of a grid are a common way to
+generate them~\cite{okamoto2009}. In this report we take
+a given maze and ask how far it can be \emph{thinned out} without making any
+route much longer.
+
+\paragraph{Problem.}
+Given a maze $M=(V,E)$ that is a connected subgraph of the $n\times m$ grid,
+find a spanning subgraph $R=(V,E_R)$, $E_R\subseteq E$, minimising $|E_R|$
+subject to
+\begin{equation}\label{eq:stretch}
+  \dR(u,v)\;\le\;\dM(u,v)+2 \qquad\text{for all } u,v\in V,
+\end{equation}
+where $d_G$ is the shortest-path distance in $G$. In the language of graph
+spanners, $R$ is a sparsest \emph{$+2$ additive spanner} of $M$.
+
+\paragraph{Example.}
+\Cref{fig:bf3} shows the $3\times3$ maze from the problem statement. It has
+$9$ edges and one $4$-cycle. Deleting one edge of that cycle increases the
+distance between its endpoints from $1$ to $3$, which is allowed, so the
+optimum has $8$ edges.
+
+\paragraph{Contribution and outline.}
+\Cref{sec:prelim} fixes notation and proves two structural facts used
+throughout. \Cref{sec:baseline} presents the exact exhaustive baseline and a
+greedy variant, with correctness proofs and running-time analysis.
+\Cref{sec:faster} is reserved for the faster algorithms, and
+\cref{sec:experiments} reports the experimental evaluation of the baseline.
+
+%----------------------------------------------------------------------------
+\section{Preliminaries}\label{sec:prelim}
+%----------------------------------------------------------------------------
+
+Throughout, $V$ and $E$ denote the vertex and edge counts of $M$. Every vertex
+of a grid graph has degree at most $4$, so $E\le 2V$; the full $n\times m$ grid
+has exactly $E=2nm-n-m$ edges. A refinement $R$ is \emph{feasible} if it
+satisfies~\eqref{eq:stretch}.
+
+\begin{observation}\label{obs:connected}
+Every feasible $R$ is connected and spanning, hence $|E_R|\ge V-1$, and at most
+$E-V+1$ edges can be removed from $M$.
+\end{observation}
+\begin{proof}
+$M$ is connected, so $\dM(u,v)<\infty$ for all $u,v$. Condition~\eqref{eq:stretch}
+then forces $\dR(u,v)<\infty$, so $R$ is connected on all $V$ vertices and
+contains a spanning tree.
+\end{proof}
+
+The quantity $E-V+1$ is the \emph{cyclomatic number} of $M$: the number of
+independent cycles, equal to the number of non-tree edges of any spanning
+tree.
+
+\begin{lemma}[Monotonicity]\label{lem:mono}
+If $R'\subseteq R\subseteq M$ are spanning subgraphs, then
+$d_{R'}(u,v)\ge \dR(u,v)$ for all $u,v$. Consequently, if removing an edge $e$
+from $R$ violates~\eqref{eq:stretch}, so does removing $e$ from any feasible
+$R'\subseteq R$ containing $e$.
+\end{lemma}
+\begin{proof}
+Every path in $R'$ is also a path in $R$, so the shortest path in $R$ is no
+longer. For the second part, $R'-e\subseteq R-e$, so for the violating pair
+$(u,v)$ we have $d_{R'-e}(u,v)\ge d_{R-e}(u,v)>\dM(u,v)+2$.
+\end{proof}
+
+\paragraph{Feasibility test.}
+Both algorithms below rely on a routine \textsc{Check}$(M,R)$ that tests
+whether $R$ is connected and then computes all-pairs distances in $M$ and $R$
+by running one breadth-first search (BFS) from every vertex, comparing the two
+distance tables entry by entry. Each BFS costs $O(V+E)=O(V)$ on a grid graph,
+so \textsc{Check} runs in $O(V^{2})$ time and $O(V^{2})$ space. By
+\cref{obs:connected} it is exact: it returns \emph{true} if and only if $R$ is
+feasible.
+
+%----------------------------------------------------------------------------
+\section{Baseline Algorithm}\label{sec:baseline}
+%----------------------------------------------------------------------------
+
+\paragraph{Overview.}
+The baseline is an exhaustive search over edge subsets. It tries to remove $k$
+edges for $k=K,K-1,\dots,0$, testing every $k$-subset with \textsc{Check}, and
+stops at the first feasible one. Since removal counts are tried from largest
+to smallest, the first feasible subset found removes the most edges possible.
+The method is simple, needs no structural insight, and is provably optimal,
+which makes it the reference for measuring every faster method. It works well
+only on very small mazes (up to about $20$ vertices in our experiments); its
+running time is exponential in $E$ and dominates as soon as the maze has more
+than a handful of cycles. We also describe a greedy variant that is polynomial
+but only guarantees a locally minimal answer.
+
+\subsection{Exact exhaustive search}
+
+\begin{algorithm}[t]
+\caption{\textsc{ExhaustiveRefine}$(M)$}\label{alg:exh}
+\DontPrintSemicolon
+\KwIn{maze $M=(V,E)$}
+\KwOut{a minimum-edge feasible refinement $R$}
+$K\gets\lfloor E/2\rfloor$\;
+\For{$k\gets K$ \KwTo $0$ \textbf{(decreasing)}}{
+  \ForEach{$S\subseteq E$ with $|S|=k$}{
+    $R\gets (V,\,E\setminus S)$\;
+    \If{\textsc{Check}$(M,R)$}{\Return $R$}
+  }
+}
+\Return $M$\;
+\end{algorithm}
+
+\Cref{alg:exh} is implemented as \texttt{brute\_force\_exhaustive\_subsets}
+in \texttt{baseline.py}, using \texttt{itertools.combinations} to enumerate
+the $k$-subsets and NetworkX~\cite{networkx} for BFS and connectivity.
+
+\begin{theorem}\label{thm:exh}
+\Cref{alg:exh} returns a feasible refinement with the minimum number of edges.
+\end{theorem}
+\begin{proof}
+\emph{Feasibility.} The algorithm returns either a subgraph that passed
+\textsc{Check}, which is exact, or $M$ itself, which is trivially feasible.
+
+\emph{Search range.} By \cref{obs:connected} an optimal solution removes
+$k^{*}\le E-V+1$ edges. For a grid maze, $E\le 2nm-n-m\le 2V-2$ whenever
+$n+m\ge2$, so $E-V+1\le E/2$, and since $k^*$ is an integer,
+$k^{*}\le\lfloor E/2\rfloor=K$. Hence the optimum lies in the range searched.
+
+\emph{Optimality.} Let $S^{*}$ be the set of edges removed by an optimal
+solution, $|S^{*}|=k^{*}$. For every $k>k^{*}$ no $k$-subset is feasible (by
+the definition of $k^{*}$), so the algorithm does not stop before reaching
+$k=k^{*}$. At $k=k^{*}$ it enumerates all $k^{*}$-subsets, including $S^{*}$,
+so it stops at this level at the latest and returns a feasible $R$ with
+$E-k^{*}$ edges, which is optimal.
+\end{proof}
+
+\begin{theorem}\label{thm:exh-time}
+\Cref{alg:exh} runs in $O\!\left(V^{2}\sum_{k=k^{*}}^{K}\binom{E}{k}\right)
+\subseteq O(2^{E}V^{2})=2^{O(V)}$ time and $O(V^{2})$ space.
+\end{theorem}
+\begin{proof}
+Levels $K,\dots,k^{*}$ are visited, and level $k$ performs at most
+$\binom{E}{k}$ tests. Building $R$ costs $O(V+E)$ and \textsc{Check} costs
+$O(V^{2})$. Summing over all levels gives at most $2^{E}$ tests, and
+$E\le2V$ gives $2^{O(V)}$. Only one candidate subgraph and two distance
+tables are stored at a time.
+\end{proof}
+
+\paragraph{Limitations.}
+The cost is dominated by the levels \emph{above} $k^{*}$, which contain no
+feasible subset but must be enumerated completely. Starting at
+$K=\lfloor E/2\rfloor$ instead of the tighter bound $E-V+1$ from
+\cref{obs:connected} wastes most of the work: for our $5\times5$ test maze in
+\cref{fig:bf5} ($E=29$, $V=25$) the code starts at $K=14$ and would test
+$\binom{29}{14}\approx7.8\times10^{7}$ subsets at that level alone, whereas
+the tight bound $5$ needs only $146{,}596$ tests in total (\cref{sec:experiments}).
+In addition, \textsc{Check} recomputes $\dM$ on every call although it never
+changes.
+
+\subsection{Greedy edge removal}
+
+The function \texttt{brute\_force\_edge\_removal} in \texttt{baseline.py}
+trades optimality for speed. Starting from $R=M$, it scans the edges of $R$ in
+a fixed order and removes the first edge $e$ for which \textsc{Check}$(M,R-e)$
+succeeds. After each removal it restarts the scan, and it stops when a full
+scan removes nothing.
+
+\begin{theorem}\label{thm:greedy}
+The greedy algorithm returns a feasible refinement $R$ that is
+\emph{inclusion-minimal}: no single edge of $R$ can be removed without
+violating~\eqref{eq:stretch}.
+\end{theorem}
+\begin{proof}
+$R=M$ is feasible initially, and an edge is only removed after \textsc{Check}
+succeeds, so $R$ stays feasible. The algorithm terminates because every
+non-final round removes an edge. In the final round every edge of $R$ was
+tested and none was removable, which is exactly inclusion-minimality.
+\end{proof}
+
+Inclusion-minimal is weaker than minimum. On $50$ random $3\times4$ mazes the
+greedy answer had one edge more than the optimum on one instance
+(\cref{sec:experiments}). Which edge is removed first matters, because each
+removal lengthens some paths and so can block later removals.
+
+\paragraph{Running time.}
+Let $r\le E-V+1$ be the number of removed edges. There are $r+1$ rounds, each
+testing at most $E$ edges at $O(V^{2})$ per test, for a total of
+$O((r+1)\,E\,V^{2})=O(V^{4})$ on grid mazes.
+
+\paragraph{Observation: one pass is enough.}
+By \cref{lem:mono}, an edge that fails the test while scanning $R$ also fails
+for every later, smaller $R$. Restarting the scan after each removal therefore
+only re-tests edges already known to be non-removable. A single pass over the
+edges produces the same kind of inclusion-minimal result in $O(E\,V^{2})=O(V^{3})$
+time. This observation is the starting point for the faster algorithms in
+\cref{sec:faster}.
+
+%----------------------------------------------------------------------------
+\section{Faster Algorithms}\label{sec:faster}
+%----------------------------------------------------------------------------
+
+\todo{edge-priority scoring (\texttt{fasterAlgo.py}) and DFS-timestamp
+refinement (\texttt{dfs\_timestamp.py}); correctness, running time, and which
+ideas are original versus standard or AI-assisted.}
+
+%----------------------------------------------------------------------------
+\section{Experimental Evaluation}\label{sec:experiments}
+%----------------------------------------------------------------------------
+
+\paragraph{Setup.}
+All code was run with Python~3.9 and NetworkX~3.2~\cite{networkx} on an Apple
+M3~Pro Mac (macOS~26), one experiment at a time. Random test mazes are generated by \texttt{random\_maze} in
+\texttt{dfs\_timestamp.py}: a uniformly shuffled Kruskal spanning tree of the
+full $n\times m$ grid, plus each remaining grid edge kept independently with
+probability $0.4$. The full grid has $(n-1)(m-1)$ non-tree edges, so the
+expected cyclomatic number is $0.4(n-1)(m-1)$. Over $100$ seeds we measured
+means of $0.25\,nm$, $0.33\,nm$ and $0.34\,nm$ for $5\times5$, $10\times10$ and
+$15\times15$ mazes. Seeds are fixed, so every instance is reproducible. Every returned
+maze was re-validated with \textsc{Check}.
+
+\begin{table}[t]
+\centering\small
+\caption{Mean running time of the two baseline variants on random mazes
+($5$ seeds for exhaustive, except $3$ on $4\times5$; $3$ seeds for greedy).
+$\bar E$ is the mean edge count over those seeds, and $\bar r$ the mean number
+of edges removed by greedy.}
+\label{tab:bf}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+size & $V$ & $\bar E$ & exhaustive & greedy & $\bar r$ \\
+\midrule
+$2\times3$ & 6 & 5.6 & $0.2$\,ms & -- & -- \\
+$3\times3$ & 9 & 9.0 & $2.2$\,ms & $0.4$\,ms & 0.7 \\
+$3\times4$ & 12 & 13.4 & $98$\,ms & -- & -- \\
+$4\times4$ & 16 & 18.2 & $4.0$\,s & -- & -- \\
+$4\times5$ & 20 & 23.7 & $145$\,s & -- & -- \\
+$5\times5$ & 25 & 27.7 & -- & $9.1$\,ms & 2.7 \\
+$7\times7$ & 49 & 59.7 & -- & $164$\,ms & 7.7 \\
+$10\times10$ & 100 & 131.3 & -- & $4.3$\,s & 15.0 \\
+$12\times12$ & 144 & 193.7 & -- & $16.6$\,s & 23.0 \\
+$15\times15$ & 225 & 300.3 & -- & $109$\,s & 40.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Scalability.}
+In \cref{tab:bf}, each step from $3\times3$ to $4\times5$ adds four to six
+edges and multiplies the exhaustive running time by $36$ to $45$, in line with
+the exponential bound of \cref{thm:exh-time}. Individual $4\times5$ mazes took
+between $34$\,s ($22$ edges) and $256$\,s ($25$ edges), so the exact method
+quickly becomes impractical beyond about $20$ vertices. The greedy variant
+reaches much larger mazes: $15\times15$, the largest we tried, took about
+$109$\,s. Its measured growth is somewhat steeper than $V^{4}$ scaling alone
+would suggest: the time grew $26$-fold from $7\times7$ to $10\times10$, where
+$(100/49)^{4}\approx17$, and $6.6$-fold from $12\times12$ to $15\times15$, where
+$(225/144)^{4}\approx6.0$. With only three seeds per size, and at these small
+sizes, we do not read this as evidence about the asymptotic rate.
+
+\paragraph{Solution quality.}
+The greedy variant is optimal on the $3\times3$ maze from the problem statement
+and on our own $5\times5$ test maze:
+it finds the $8$-edge refinement of the $3\times3$ maze (\cref{fig:bf3}) and
+correctly removes nothing from the $5\times5$ maze (\cref{fig:bf5}). We
+confirmed both optima with an exhaustive search using the tight bound
+$k\le E-V+1$; for the $5\times5$ maze this took $146{,}596$ tests and
+$10$\,s. On $50$ random $3\times4$ mazes, the greedy answer equalled the
+exact optimum on $49$ instances and was one edge worse on the remaining one.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{brute_force_3x3_result.png}
+\caption{The $3\times3$ example. Left: input maze ($9$ edges). Right: greedy
+refinement with $8$ edges, which is optimal; the removed edge is dashed red.}
+\label{fig:bf3}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{brute_force_5x5_result.png}
+\caption{Our $5\times5$ test maze ($29$ edges). No edge can be removed: each of
+its $5$ independent cycles has length at least $6$, and removing an edge
+of such a cycle stretches the distance between its endpoints by at least~$4$.}
+\label{fig:bf5}
+\end{figure}
+
+\todo{comparison with the faster algorithms on the same instances.}
+
+%----------------------------------------------------------------------------
+\section{Conclusion}
+%----------------------------------------------------------------------------
+
+The exact baseline is correct and simple but exponential in the number of
+edges, which limits it to mazes of about $20$ vertices. Its greedy variant is
+polynomial and was optimal on $49$ of $50$ small random mazes, but provides no
+optimality guarantee. The monotonicity lemma shows that the greedy restarts are
+unnecessary and motivates the single-pass faster algorithms.
+\todo{summary of faster algorithms and open questions.}
+
+\begin{thebibliography}{9}\small
+\bibitem{networkx}
+A.~A. Hagberg, D.~A. Schult, and P.~J. Swart.
+Exploring network structure, dynamics, and function using NetworkX.
+In \emph{Proc.\ 7th Python in Science Conference (SciPy)}, pages 11--15, 2008.
+
+\bibitem{okamoto2009}
+Y.~Okamoto and R.~Uehara.
+How to make a picturesque maze.
+In \emph{Proc.\ 21st Canadian Conference on Computational Geometry (CCCG)},
+2009.
+\end{thebibliography}
+
+\appendix
+\onecolumn
+\section{GitHub Development History}
+\todo{screenshots of the commit history, code snapshots, and experimental runs.}
+
+\end{document}
