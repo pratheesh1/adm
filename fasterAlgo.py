@@ -9,6 +9,8 @@ import networkx as nx
 from collections import defaultdict
 import time
 
+from maze_inputs import MAZE_3X3, adjacency_to_graph
+
 
 class Maze:
     """A grid-based maze wrapping a networkx graph. Nodes are 1-indexed (row, col)."""
@@ -167,26 +169,7 @@ def faster_maze_refinement_batch(maze: Maze, batch_size=5):
 def run_faster_demo():
     """Run faster algorithms on example maze."""
 
-    n, m = 5, 5
-    E = [
-        ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)), ((1,4),(2,4)), ((1,5),(2,5)),
-        ((2,1),(2,2)), ((2,2),(2,3)), ((2,3),(2,4)), ((2,4),(2,5)),
-        ((2,1),(3,1)), ((2,3),(3,3)), ((2,5),(3,5)),
-        ((3,1),(3,2)), ((3,2),(3,3)), ((3,3),(3,4)), ((3,4),(3,5)),
-        ((3,1),(4,1)), ((3,3),(4,3)), ((3,5),(4,5)),
-        ((4,1),(4,2)), ((4,2),(4,3)), ((4,3),(4,4)), ((4,4),(4,5)),
-        ((4,2),(5,2)), ((4,4),(5,4)),
-        ((5,1),(5,2)), ((5,2),(5,3)), ((5,3),(5,4)), ((5,4),(5,5)),
-    ]
-
-    M_edges_3x3 = [
-        ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)),
-        ((2,1),(2,2)), ((2,2),(2,3)),
-        ((2,1),(3,1)), ((2,2),(3,2)),
-        ((3,1),(3,2)), ((3,2),(3,3)),
-    ]
-
-    maze = Maze(grid_graph(3, 3, M_edges_3x3))
+    maze = Maze(adjacency_to_graph(MAZE_3X3))
     print(f"Original maze has {len(maze.graph.edges())} edges\n")
 
     # Run edge priority algorithm

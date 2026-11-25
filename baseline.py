@@ -11,6 +11,8 @@ from itertools import combinations
 import time
 import matplotlib.pyplot as plt
 
+from maze_inputs import MAZE_3X3, MAZE_5X5, adjacency_to_graph
+
 
 class Maze:
     """A grid-based maze wrapping a networkx graph. Nodes are 1-indexed (row, col)."""
@@ -221,14 +223,7 @@ def run_baseline_demo():
     print("EXAMPLE 1: 3×3 Maze (from Problem Prompt)")
     print("=" * 70)
 
-    M_edges_3x3 = [
-        ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)),
-        ((2,1),(2,2)), ((2,2),(2,3)),
-        ((2,1),(3,1)), ((2,2),(3,2)),
-        ((3,1),(3,2)), ((3,2),(3,3)),
-    ]
-
-    maze_3x3 = Maze(grid_graph(3, 3, M_edges_3x3))
+    maze_3x3 = Maze(adjacency_to_graph(MAZE_3X3))
     print(f"Original maze has {len(maze_3x3.graph.edges())} edges\n")
 
     # Run greedy edge removal
@@ -260,19 +255,7 @@ def run_baseline_demo():
     print("EXAMPLE 2: 5×5 Maze")
     print("=" * 70)
 
-    n, m = 5, 5
-    E_5x5 = [
-        ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)), ((1,4),(2,4)), ((1,5),(2,5)),
-        ((2,1),(2,2)), ((2,2),(2,3)), ((2,3),(2,4)), ((2,4),(2,5)),
-        ((2,1),(3,1)), ((2,3),(3,3)), ((2,5),(3,5)),
-        ((3,1),(3,2)), ((3,2),(3,3)), ((3,3),(3,4)), ((3,4),(3,5)),
-        ((3,1),(4,1)), ((3,3),(4,3)), ((3,5),(4,5)),
-        ((4,1),(4,2)), ((4,2),(4,3)), ((4,3),(4,4)), ((4,4),(4,5)),
-        ((4,2),(5,2)), ((4,4),(5,4)),
-        ((5,1),(5,2)), ((5,2),(5,3)), ((5,3),(5,4)), ((5,4),(5,5)),
-    ]
-
-    maze_5x5 = Maze(grid_graph(n, m, E_5x5))
+    maze_5x5 = Maze(adjacency_to_graph(MAZE_5X5))
     print(f"Original maze has {len(maze_5x5.graph.edges())} edges\n")
 
     # Run greedy edge removal

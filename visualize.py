@@ -1,6 +1,8 @@
 import networkx as nx
 import matplotlib.pyplot as plt
 
+from maze_inputs import MAZE_5X5, adjacency_to_graph
+
 
 class Maze:
     """A grid-based maze wrapping a networkx graph. Nodes are 1-indexed (row, col)."""
@@ -104,22 +106,7 @@ plt.tight_layout()
 plt.show()
 """
 
-n, m = 5, 5
-
-V = [(r, c) for r in range(1, n + 1) for c in range(1, m + 1)]
-
-E = [
-    ((1,1),(2,1)), ((1,2),(2,2)), ((1,3),(2,3)), ((1,4),(2,4)), ((1,5),(2,5)),
-    ((2,1),(2,2)), ((2,2),(2,3)), ((2,3),(2,4)), ((2,4),(2,5)),
-    ((2,1),(3,1)), ((2,3),(3,3)), ((2,5),(3,5)),
-    ((3,1),(3,2)), ((3,2),(3,3)), ((3,3),(3,4)), ((3,4),(3,5)),
-    ((3,1),(4,1)), ((3,3),(4,3)), ((3,5),(4,5)),
-    ((4,1),(4,2)), ((4,2),(4,3)), ((4,3),(4,4)), ((4,4),(4,5)),
-    ((4,2),(5,2)), ((4,4),(5,4)),
-    ((5,1),(5,2)), ((5,2),(5,3)), ((5,3),(5,4)), ((5,4),(5,5)),
-]
-
-maze = Maze(grid_graph(n, m, E))
+maze = Maze(adjacency_to_graph(MAZE_5X5))
 
 fig, axes = plt.subplots(1, 2, figsize=(16, 8), dpi=100)
 fig.patch.set_facecolor("#ffffff")

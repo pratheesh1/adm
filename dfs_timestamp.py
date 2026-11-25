@@ -39,6 +39,7 @@ import matplotlib.pyplot as plt
 import networkx as nx
 
 from fasterAlgo import Maze, grid_graph
+from maze_inputs import MAZE_3X3, MAZE_5X5, adjacency_to_graph
 
 
 # --------------------------------------------------------------------------
@@ -260,27 +261,9 @@ def save_before_after(original_maze, refined_maze, title_prefix, filename):
 # Demo
 # --------------------------------------------------------------------------
 
-M_3x3 = [
-    ((1, 1), (2, 1)), ((1, 2), (2, 2)), ((1, 3), (2, 3)),
-    ((2, 1), (2, 2)), ((2, 2), (2, 3)),
-    ((2, 1), (3, 1)), ((2, 2), (3, 2)),
-    ((3, 1), (3, 2)), ((3, 2), (3, 3)),
-]
-E_5x5 = [
-    ((1, 1), (2, 1)), ((1, 2), (2, 2)), ((1, 3), (2, 3)), ((1, 4), (2, 4)), ((1, 5), (2, 5)),
-    ((2, 1), (2, 2)), ((2, 2), (2, 3)), ((2, 3), (2, 4)), ((2, 4), (2, 5)),
-    ((2, 1), (3, 1)), ((2, 3), (3, 3)), ((2, 5), (3, 5)),
-    ((3, 1), (3, 2)), ((3, 2), (3, 3)), ((3, 3), (3, 4)), ((3, 4), (3, 5)),
-    ((3, 1), (4, 1)), ((3, 3), (4, 3)), ((3, 5), (4, 5)),
-    ((4, 1), (4, 2)), ((4, 2), (4, 3)), ((4, 3), (4, 4)), ((4, 4), (4, 5)),
-    ((4, 2), (5, 2)), ((4, 4), (5, 4)),
-    ((5, 1), (5, 2)), ((5, 2), (5, 3)), ((5, 3), (5, 4)), ((5, 4), (5, 5)),
-]
-
-
 def run_demo():
-    for name, maze in [("3x3", Maze(grid_graph(3, 3, M_3x3))),
-                       ("5x5", Maze(grid_graph(5, 5, E_5x5))),
+    for name, maze in [("3x3", Maze(adjacency_to_graph(MAZE_3X3))),
+                       ("5x5", Maze(adjacency_to_graph(MAZE_5X5))),
                        ("10x10", random_maze(10, 10, seed=1))]:
         t0 = time.time()
         R, st = dfs_timestamp_refinement(maze)
@@ -292,7 +275,7 @@ def run_demo():
         save_before_after(maze, R, f"{label} Example - DFS Timestamp - ",
                           f"dfs_timestamp_{name}_result.png")
     print("  3x3 timestamps (disc, fin):",
-          dfs_timestamp_refinement(Maze(grid_graph(3, 3, M_3x3)))[1]["timestamps"])
+          dfs_timestamp_refinement(Maze(adjacency_to_graph(MAZE_3X3)))[1]["timestamps"])
 
 
 def run_random_tests(trials=50):
