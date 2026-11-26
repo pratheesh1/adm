@@ -1,0 +1,732 @@
+% Slides:         latexmk -pdf highway.tex
+% Speaker notes:  latexmk -pdf notes.tex     (one page per slide, with timing)
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage{tikz,booktabs,array}
+\usetikzlibrary{calc,decorations.pathreplacing}
+\ifdefined\shownotes\setbeameroption{show notes}\fi
+
+\definecolor{ink}{HTML}{1F2933}
+\definecolor{street}{HTML}{94A3B8}
+\definecolor{hwy}{HTML}{E8710A}
+\definecolor{gone}{HTML}{DC2626}
+\definecolor{route}{HTML}{2563EB}
+\definecolor{start}{HTML}{15803D}
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\leavevmode\hfill{\color{street}\scriptsize\insertframenumber}\hspace*{4mm}\par\vskip3mm}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{structure}{fg=route}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamerfont{title}{series=\bfseries}
+
+\tikzset{
+  st/.style={street,line width=1.1pt},
+  hw/.style={hwy,line width=2.6pt},
+  rm/.style={gone,dashed,line width=1pt},
+  rt/.style={route,line width=3.2pt,->,>=stealth,shorten >=2pt,shorten <=2pt},
+  dot/.style={circle,fill=ink,inner sep=1.5pt},
+}
+\newcommand{\kw}[1]{\textbf{\textcolor{route}{#1}}}
+\newcommand{\hwtext}[1]{\textbf{\textcolor{hwy}{#1}}}
+% Grid vertex in row r, column c is at (c,-r).
+\newcommand{\Dots}[2]{\foreach \r in {1,...,#1}\foreach \c in {1,...,#2}\node[dot] at (\c,-\r) {};}
+\newcommand{\Streets}[2]{\foreach \c in {1,...,#2}\draw[st] (\c,-1)--(\c,-#1);}
+\newcommand{\Horz}[2]{\foreach \r in {1,...,#1}\draw[st] (1,-\r)--(#2,-\r);}
+\newcommand{\Full}[2]{\Streets{#1}{#2}\Horz{#1}{#2}\Dots{#1}{#2}}
+% \Highway{rows}{cols}{list of highway rows}
+\newcommand{\Highway}[3]{\Streets{#1}{#2}\foreach \r in {#3}\draw[hw] (1,-\r)--(#2,-\r);\Dots{#1}{#2}}
+\newcommand{\Rows}[1]{\foreach \r in {1,...,#1}\node[left,street,font=\scriptsize] at (0.7,-\r) {\r};}
+\newcommand{\Mark}[4]{\node[circle,fill=#1,text=white,inner sep=1.6pt,font=\scriptsize\bfseries] at (#3,-#2) {#4};}
+
+\title{Thinning a grid with highways}
+\subtitle{How many edges can we delete if trips may get at most 2 steps longer?}
+\author{Pratheesh Soman}
+\date{CMPT 360}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\note{\textbf{0:00 (30 s).} We will delete edges from a grid without making any trip much longer. Everything in the proof will be a picture before it is a formula.}
+\end{frame}
+
+%------------------------------------------------------------------ the problem
+\begin{frame}{A grid is a city map}
+\begin{columns}
+\column{.45\textwidth}\centering
+\begin{tikzpicture}[scale=1.5]
+\Full{4}{4}
+\end{tikzpicture}
+\column{.5\textwidth}
+\begin{itemize}
+\item Dots are \kw{vertices}: street corners.
+\item Lines are \kw{edges}: one block, one step.
+\item This is the full $4\times4$ grid.
+\end{itemize}
+\bigskip
+\uncover<2->{It has $4\cdot3=12$ vertical and $4\cdot3=12$ horizontal edges: \textbf{24 in total}.
+
+\medskip In general: $2n(n-1)$.}
+\end{columns}
+\note{\textbf{0:30 (1 min).} Count the edges aloud: each of the $n$ columns has $n-1$ vertical edges, each of the $n$ rows has $n-1$ horizontal ones.}
+\end{frame}
+
+\begin{frame}{Distance means fewest steps}
+\begin{columns}
+\column{.45\textwidth}\centering
+\begin{tikzpicture}[scale=1.5]
+\Full{4}{4}
+\draw<2->[rt] (1,-1)--(1,-3);
+\draw<2->[rt] (1,-3)--(4,-3);
+\Mark{start}{1}{1}{u}\Mark{gone}{3}{4}{v}
+\end{tikzpicture}
+\column{.5\textwidth}
+How far is $u$ from $v$?
+
+\bigskip
+\uncover<2->{2 rows down, 3 columns across: \textbf{5 steps}.}
+
+\bigskip
+\uncover<3->{\begin{block}{Distance in the full grid}
+$d_G(u,v)=|\text{row difference}|+|\text{column difference}|$
+\end{block}
+We write $d_G$ for distance in the full grid $G$.}
+\end{columns}
+\note{\textbf{1:30 (45 s).} Ask for the answer before revealing. You must change row twice and column three times, and each step changes only one of them, so 5 is best possible.}
+\end{frame}
+
+\begin{frame}{The game}
+\begin{center}
+Delete as many edges as you can, so that \textbf{every} trip gets \textbf{at most 2 steps longer}.
+\end{center}
+\begin{columns}
+\column{.3\textwidth}\centering
+$G$: the full grid\\[2mm]
+\begin{tikzpicture}[scale=.95]\Full{3}{3}\end{tikzpicture}
+\column{.3\textwidth}\centering
+$R$: what is left\\[2mm]
+\begin{tikzpicture}[scale=.95]
+\Streets{3}{3}\draw[st] (1,-2)--(3,-2);
+\foreach \r in {1,3}\draw[rm] (1,-\r)--(3,-\r);
+\Dots{3}{3}
+\end{tikzpicture}
+\column{.36\textwidth}
+\begin{block}{The rule}
+For every two corners $u$ and $v$:
+\[d_R(u,v)\le d_G(u,v)+2\]
+\end{block}
+\end{columns}
+\note{\textbf{2:15 (1 min).} Stress ``every two corners'': far apart pairs too, not only neighbours. $d_R$ is distance using only the remaining edges. Dashed red means deleted throughout the talk.}
+\end{frame}
+
+\begin{frame}{Deleting one edge costs exactly 2}
+\begin{columns}
+\column{.5\textwidth}\centering
+\begin{tikzpicture}[scale=2]
+\draw[st] (1,-1)--(1,-2)--(2,-2)--(2,-1);
+\draw<1|handout:0>[st] (1,-1)--(2,-1);
+\draw<2->[rm] (1,-1)--(2,-1);
+\foreach \r in {1,2}\foreach \c in {1,2}\node[dot] at (\c,-\r) {};
+\draw<3->[rt] (1,-1)--(1,-2);
+\draw<3->[rt] (1,-2)--(2,-2);
+\draw<3->[rt] (2,-2)--(2,-1);
+\Mark{start}{1}{1}{u}\Mark{gone}{1}{2}{v}
+\end{tikzpicture}
+\column{.45\textwidth}
+Before: $u$ to $v$ takes \textbf{1} step.
+
+\bigskip
+\uncover<2->{Delete the edge $uv$.}
+
+\bigskip
+\uncover<3->{Now: down, across, up: \textbf{3} steps.}
+
+\bigskip
+\uncover<3->{$3=1+2$, so the rule allows it.}
+\end{columns}
+\note{\textbf{3:15 (1 min).} The detour goes around one square. This ``down, across, up'' move is the whole idea of the talk.}
+\end{frame}
+
+\begin{frame}{But detours can add up}
+\centering
+\begin{tikzpicture}[scale=2.2]
+\foreach \c in {1,...,5}\draw[st] (\c,-1)--(\c,-2);
+\foreach \a/\b in {2/3,4/5}{\draw[st] (\a,-1)--(\b,-1);}
+\foreach \a/\b in {1/2,3/4}{\draw[st] (\a,-2)--(\b,-2);\draw[rm] (\a,-1)--(\b,-1);}
+\foreach \a/\b in {2/3,4/5}\draw[rm] (\a,-2)--(\b,-2);
+\Dots{2}{5}
+\foreach \a/\b/\y in {1/2/-2,2/3/-1,3/4/-2,4/5/-1}\draw<2->[rt] (\a,\y)--(\b,\y);
+\draw<2->[rt] (1,-1)--(1,-2);\draw<2->[rt] (2,-2)--(2,-1);
+\draw<2->[rt] (3,-1)--(3,-2);\draw<2->[rt] (4,-2)--(4,-1);
+\draw<2->[rt] (1,-1)--(1,-2);
+\Mark{start}{1}{1}{u}\Mark{gone}{1}{5}{v}
+\end{tikzpicture}
+
+\bigskip
+\uncover<2->{Straight across was \textbf{4} steps. Now it is \textbf{8}: that is $+4$, and the rule is broken.}
+
+\bigskip
+\uncover<3->{\kw{Lesson:} one trip may pay for a detour \textbf{only once}.}
+\note{\textbf{4:15 (1 min).} Each deleted edge alone is fine, but this trip is forced to switch rows four times. We need a design where every trip detours once and then runs straight.}
+\end{frame}
+
+%------------------------------------------------------------------ the idea
+\begin{frame}{The idea: build a highway}
+\begin{columns}
+\column{.45\textwidth}\centering
+\begin{tikzpicture}[scale=2]
+\Streets{3}{3}
+\draw[st] (1,-2)--(3,-2);
+\foreach \r in {1,3}{\draw<1|handout:0>[st] (1,-\r)--(3,-\r);\draw<2->[rm] (1,-\r)--(3,-\r);}
+\draw<2->[hw] (1,-2)--(3,-2);
+\Dots{3}{3}
+\end{tikzpicture}
+\column{.5\textwidth}
+\begin{itemize}
+\item Keep \textbf{every vertical} edge.
+\item<2-> Keep horizontal edges \textbf{only in row 2}: the \hwtext{highway}.
+\item<3-> $12$ edges become $8$.
+\end{itemize}
+\bigskip
+\uncover<3->{\textbf{Is it allowed?} We need to check trips.}
+\end{columns}
+\note{\textbf{5:15 (1 min).} Nine corners need at least eight edges to stay connected, so 8 is the fewest possible here.}
+\end{frame}
+
+\begin{frame}{Top left to top right}
+\begin{columns}
+\column{.45\textwidth}\centering
+\begin{tikzpicture}[scale=2]
+\Highway{3}{3}{2}
+\draw<2->[rt] (1,-1)--(1,-2);
+\draw<3->[rt] (1,-2)--(3,-2);
+\draw<4->[rt] (3,-2)--(3,-1);
+\Mark{start}{1}{1}{u}\Mark{gone}{1}{3}{v}
+\end{tikzpicture}
+\column{.5\textwidth}
+In the full grid: $2$ steps.
+
+\medskip
+With the highway:
+\begin{enumerate}
+\item<2-> \textbf{Step on}: 1 down.
+\item<3-> \textbf{Ride}: 2 across.
+\item<4-> \textbf{Step off}: 1 up.
+\end{enumerate}
+\medskip
+\uncover<4->{Total $1+2+1=4=2+\mathbf{2}$. Allowed.}
+\end{columns}
+\note{\textbf{6:15 (1.25 min).} Remember the three phrases: step on, ride, step off. They become the three lines of the proof.}
+\end{frame}
+
+\begin{frame}{Your turn}
+\begin{columns}
+\column{.4\textwidth}\centering
+\begin{tikzpicture}[scale=2]
+\Highway{3}{3}{2}
+\foreach \r/\c/\l/\x in {1/1/a/.25,1/2/b/.25,1/3/c/.25,2/1/d/.25,2/2/e/.25,2/3/f/.25,3/1/g/.25,3/2/h/.25,3/3/i/.25}
+  \node[font=\small] at (\c+\x,-\r+.22) {$\l$};
+\end{tikzpicture}
+\column{.55\textwidth}
+Which trips got longer?
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+trip & full grid & highway\\\midrule
+$a$ to $g$ & \uncover<2->{2} & \uncover<2->{2}\\
+$a$ to $i$ & \uncover<3->{4} & \uncover<3->{4}\\
+$g$ to $h$ & \uncover<4->{1} & \uncover<4->{3}\\
+$a$ to $f$ & \uncover<5->{3} & \uncover<5->{3}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\uncover<6->{Only trips between two corners of the \textbf{same} non-highway row got longer, and only by 2.}
+\end{columns}
+\note{\textbf{7:30 (1.25 min).} Let the audience answer each. $a$ to $i$ is the interesting one: the highway lies between the two rows, so it costs nothing.}
+\end{frame}
+
+\begin{frame}{A bigger city: $6\times6$}
+\begin{columns}
+\column{.48\textwidth}\centering
+\begin{tikzpicture}[scale=.9]
+\Streets{6}{6}
+\foreach \r in {1,3,4,6}\draw[rm] (1,-\r)--(6,-\r);
+\foreach \r in {2,5}\draw[hw] (1,-\r)--(6,-\r);
+\Dots{6}{6}\Rows{6}
+\end{tikzpicture}
+\column{.48\textwidth}
+\hwtext{Highways} in rows \textbf{2} and \textbf{5}.
+
+\bigskip
+\begin{itemize}
+\item<2-> Row 1 is next to 2.
+\item<2-> Row 3 is next to 2.
+\item<2-> Row 4 is next to 5.
+\item<2-> Row 6 is next to 5.
+\end{itemize}
+\bigskip
+\uncover<3->{\kw{Every row is a highway or right next to one.}}
+\end{columns}
+\note{\textbf{8:45 (1 min).} This boxed sentence is the only property the proof uses. One highway serves three rows: above, itself, below.}
+\end{frame}
+
+%------------------------------------------------------------------ the proof
+\begin{frame}{A hard trip: follow the route}
+\begin{columns}
+\column{.48\textwidth}\centering
+\begin{tikzpicture}[scale=.9]
+\Highway{6}{6}{2,5}\Rows{6}
+\draw<2->[rt] (1,-3)--(1,-2);
+\draw<3->[rt] (1,-2)--(6,-2);
+\draw<4->[rt] (6,-2)--(6,-4);
+\Mark{start}{3}{1}{u}\Mark{gone}{4}{6}{v}
+\end{tikzpicture}
+\column{.48\textwidth}
+Row 3 to row 4, column 1 to column 6.
+
+\medskip
+Full grid: $1+5=6$ steps.
+
+\medskip
+\begin{enumerate}
+\item<2-> \textbf{Step on} to row 2: \textbf{1} step.
+\item<3-> \textbf{Ride} across: \textbf{5} steps.
+\item<4-> \textbf{Step off} down to row 4: \textbf{2} steps.
+\end{enumerate}
+\medskip
+\uncover<5->{Total $1+5+2=8=6+\mathbf 2$. Allowed.}
+\end{columns}
+\note{\textbf{9:45 (2 min).} Go slowly. This is the worst kind of trip: both rows sit between the highways, so whichever one you use, you overshoot. Ask: would row 5 be better? No: $2+5+1=8$ as well.}
+\end{frame}
+
+\begin{frame}{Phase 1: stepping on costs at most 1}
+\centering
+\begin{tikzpicture}[scale=.62]
+\foreach \r/\t in {1/0,2/1,3/0,4/0,5/1,6/0}{
+  \ifnum\t=1 \draw[hw] (0,-\r)--(6,-\r);\else\draw[rm] (0,-\r)--(6,-\r);\fi
+  \node[left] at (-.2,-\r) {row \r};}
+\foreach \a/\b/\x in {1/2/1,3/2/2,4/5/4,6/5/5}\draw[rt] (\x,-\a)--(\x,-\b);
+\draw[decorate,decoration={brace,amplitude=6pt}] (6.3,-.7)--(6.3,-3.3) node[midway,right=8pt]{served by highway 2};
+\draw[decorate,decoration={brace,amplitude=6pt}] (6.3,-3.7)--(6.3,-6.3) node[midway,right=8pt]{served by highway 5};
+\end{tikzpicture}
+
+\bigskip
+Call the nearest highway row $h$, and let $u$ be in row $r$. Then
+\[\underbrace{|r-h|}_{\text{step on}}\le 1 .\]
+\note{\textbf{11:45 (1 min).} $|r-h|$ just means how many rows apart they are. Every row is a highway (0 steps) or next to one (1 step).}
+\end{frame}
+
+\begin{frame}{Phase 2: riding costs nothing extra}
+\begin{columns}
+\column{.5\textwidth}\centering
+\begin{tikzpicture}[scale=.9]
+\Highway{6}{6}{2,5}\Rows{6}
+\draw[rt] (1,-2)--(6,-2);
+\draw[street,dashed,line width=1.2pt] (1,-6.35)--(1,-6.9) (6,-6.35)--(6,-6.9);
+\draw[<->,ink,line width=1pt] (1,-6.7)--(6,-6.7) node[midway,fill=white]{column difference};
+\Mark{start}{3}{1}{u}\Mark{gone}{4}{6}{v}
+\end{tikzpicture}
+\column{.45\textwidth}
+On the highway you go \textbf{straight} from $u$'s column $c$ to $v$'s column $c'$:
+\[|c-c'|\text{ steps.}\]
+
+\medskip
+The full grid needs those sideways steps too, so this phase is \textbf{never} a loss.
+\end{columns}
+\note{\textbf{12:45 (30 s).} We switch columns only once, on the highway. That is what the zigzag example failed to do.}
+\end{frame}
+
+\begin{frame}{Phase 3: stepping off}
+\centering
+Where is the highway $h$, compared with the trip from row $r$ down to row $r'$?
+
+\medskip
+\begin{tikzpicture}[yscale=.8]
+\tikzset{lab/.style={font=\small}}
+% A
+\begin{scope}
+\node[lab] at (1.2,.9) {\textbf{A.} $u$ on the highway};
+\draw[hw] (0,-1)--(2.4,-1) node[right,ink,lab]{$r=h$};
+\draw[rm] (0,-4)--(2.4,-4) node[right,ink,lab]{$r'$};
+\draw[rt] (1.2,-1)--(1.2,-4);
+\node[lab] at (1.2,-5) {extra: \textbf{0}};
+\end{scope}
+% B
+\uncover<2->{\begin{scope}[xshift=4.6cm]
+\node[lab] at (1.2,.9) {\textbf{B.} highway on the way};
+\draw[rm] (0,-1)--(2.4,-1) node[right,ink,lab]{$r$};
+\draw[hw] (0,-2)--(2.4,-2) node[right,ink,lab]{$h$};
+\draw[rm] (0,-4)--(2.4,-4) node[right,ink,lab]{$r'$};
+\draw[rt] (.6,-1)--(.6,-2);\draw[rt] (.6,-2)--(1.8,-2);\draw[rt] (1.8,-2)--(1.8,-4);
+\node[lab] at (1.2,-5) {extra: \textbf{0}};
+\end{scope}}
+% C
+\uncover<3->{\begin{scope}[xshift=9.2cm]
+\node[lab] at (1.2,.9) {\textbf{C.} wrong direction};
+\draw[hw] (0,0)--(2.4,0) node[right,ink,lab]{$h$};
+\draw[rm] (0,-1)--(2.4,-1) node[right,ink,lab]{$r$};
+\draw[rm] (0,-4)--(2.4,-4) node[right,ink,lab]{$r'$};
+\draw[rt] (.6,-1)--(.6,0);\draw[rt] (.6,0)--(1.8,0);\draw[rt] (1.8,0)--(1.8,-4);
+\draw[gone,line width=1pt] (1.2,-.5) ellipse (1.05 and .75);
+\node[lab] at (1.2,-5) {1 wrong way $+$ 1 back: extra \textbf{2}};
+\end{scope}}
+\end{tikzpicture}
+
+\uncover<4->{\kw{Worst case:} from $h$ you walk back 1, then do the normal trip:
+$\;|h-r'|\le 1+|r-r'|$.}
+\note{\textbf{13:15 (2 min).} The red ellipse is the entire $+2$: one step the wrong way and one step back. If $r=r'$ and that row is not a highway, we are also in case C. If $v$ is above $u$, flip the pictures. The inequality is the triangle inequality: $h$ to $r'$ is no longer than $h$ to $r$ to $r'$.}
+\end{frame}
+
+\begin{frame}{Add up the three phases}
+\centering
+\begin{tikzpicture}[yscale=.9]
+\tikzset{b/.style={draw=white,line width=1.2pt,minimum height=9mm,inner sep=0,font=\small,text=white,anchor=west}}
+\node[anchor=east] at (-.2,0) {highway};
+\node[b,fill=hwy,minimum width=10mm] at (0,0) {$1$};
+\node[b,fill=route,minimum width=45mm] at (1,0) {ride $|c-c'|$};
+\node[b,fill=hwy,minimum width=10mm] at (5.5,0) {$1$};
+\node[b,fill=start,minimum width=35mm] at (6.5,0) {$|r-r'|$};
+\uncover<2->{
+\node[anchor=east] at (-.2,-1.6) {full grid};
+\node[b,fill=route,minimum width=45mm] at (1,-1.6) {$|c-c'|$};
+\node[b,fill=start,minimum width=35mm] at (6.5,-1.6) {$|r-r'|$};
+\node[text=hwy] at (.5,-1.6) {$+1$};\node[text=hwy] at (6,-1.6) {$+1$};}
+\draw[decorate,decoration={brace,amplitude=5pt}] (0,.65)--(.95,.65) node[midway,above=5pt,font=\small]{step on};
+\draw[decorate,decoration={brace,amplitude=5pt}] (1.05,.65)--(5.45,.65) node[midway,above=5pt,font=\small]{ride};
+\draw[decorate,decoration={brace,amplitude=5pt}] (5.55,.65)--(10,.65) node[midway,above=5pt,font=\small]{step off};
+\end{tikzpicture}
+
+\bigskip
+\uncover<3->{\[d_R(u,v)\;\le\;\underbrace{\;1\;}_{\text{step on}}+\underbrace{|c-c'|}_{\text{ride}}+\underbrace{1+|r-r'|}_{\text{step off}}\;=\;d_G(u,v)+2\]}
+
+\uncover<4->{\textbf{That is the whole proof.}}
+\note{\textbf{15:15 (1.25 min).} Same blue and green blocks in both bars. The only difference is two orange ones. It is ``at most'' because cases A and B are cheaper.}
+\end{frame}
+
+\begin{frame}{Why not a highway every 4 rows?}
+\begin{columns}
+\column{.48\textwidth}\centering
+\begin{tikzpicture}[scale=.8]
+\Highway{7}{7}{2,6}\Rows{7}
+\draw<2->[rt] (3,-4)--(3,-2);\draw<2->[rt] (3,-2)--(4,-2);\draw<2->[rt] (4,-2)--(4,-4);
+\Mark{start}{4}{3}{u}\Mark{gone}{4}{4}{v}
+\end{tikzpicture}
+\column{.48\textwidth}
+Highways in rows 2 and 6. Row 4 is \textbf{2 away} from both.
+
+\bigskip
+\uncover<2->{Neighbours $u,v$ in row 4: \\[1mm]
+before \textbf{1} step, now $2+1+2=\mathbf 5$ steps.}
+
+\bigskip
+\uncover<3->{That is $+4$. \textbf{Not allowed.}}
+
+\bigskip
+\uncover<3->{For this kind of pattern, a row needs a highway next to it.}
+\end{columns}
+\note{\textbf{16:30 (1 min).} So three is the largest spacing that works for this design. This does not show that no other design can do better.}
+\end{frame}
+
+%------------------------------------------------------------------ all n
+\begin{frame}{Which rows, for any $n$?}
+\centering
+Highways in rows $2,5,8,\dots$ If the last row is left out, \textbf{make it a highway too}.
+
+\medskip
+\begin{tikzpicture}[scale=.58]
+\foreach \n/\xs/\list/\cap in {6/0/{2,5}/{$n=6$: rows 2, 5},7/8/{2,5,7}/{$n=7$: rows 2, 5, 7},8/17/{2,5,8}/{$n=8$: rows 2, 5, 8}}{
+\begin{scope}[xshift=\xs cm*.58]
+\foreach \c in {1,...,\n}\draw[st] (\c*.75,-1)--(\c*.75,-\n);
+\foreach \r in \list \draw[hw] (.75,-\r)--(\n*.75,-\r);
+\foreach \r in {1,...,\n}\foreach \c in {1,...,\n}\node[dot,inner sep=1pt] at (\c*.75,-\r) {};
+\node at (\n*.375+.4,-9) {\small\cap};
+\end{scope}}
+\end{tikzpicture}
+
+\medskip
+\uncover<2->{Each highway serves up to 3 rows, so we need $\left\lceil n/3\right\rceil$ of them ($n/3$ rounded up).}
+\note{\textbf{17:30 (1.25 min).} $n=7$: rows 2 and 5 cover rows 1 to 6, so row 7 is left out and gets its own highway. That happens when $n$ leaves remainder 1 on division by 3. $\lceil6/3\rceil=2$, $\lceil7/3\rceil=3$, $\lceil8/3\rceil=3$.}
+\end{frame}
+
+\begin{frame}{How many edges did we delete?}
+\begin{columns}
+\column{.42\textwidth}\centering
+\begin{tikzpicture}[scale=.8]
+\Streets{6}{6}
+\foreach \r in {1,3,4,6}\draw[rm] (1,-\r)--(6,-\r);
+\foreach \r in {2,5}\draw[hw] (1,-\r)--(6,-\r);
+\Dots{6}{6}
+\end{tikzpicture}
+\column{.55\textwidth}
+\textbf{For $n=6$}
+\begin{itemize}
+\item 4 rows are not highways.
+\item Each loses 5 edges: $4\cdot5=\mathbf{20}$ of 60.
+\end{itemize}
+\uncover<2->{\textbf{For any $n$}
+\begin{itemize}
+\item $n-\lceil n/3\rceil=\lfloor 2n/3\rfloor$ rows are not highways.
+\item Each loses $n-1$ edges.
+\end{itemize}
+\[\text{deleted}=(n-1)\left\lfloor \tfrac{2n}{3}\right\rfloor\]}
+\uncover<3->{Out of $2n(n-1)$, that is \textbf{about one third}.}
+\end{columns}
+\note{\textbf{18:45 (1 min).} Check $n=3$: $2\cdot2=4$, matching 12 to 8. The share is $\lfloor2n/3\rfloor/(2n)$, exactly one third when 3 divides $n$. $\lfloor\cdot\rfloor$ means rounded down.}
+\end{frame}
+
+\begin{frame}{The theorem, in one slide}
+\begin{block}{Theorem (2D, every $n\ge2$; a case of Erd\H{o}s et al.\ 1996, Theorem 1)}
+Keep all vertical edges of the $n\times n$ grid, and the horizontal edges in $\lceil n/3\rceil$ rows chosen so that every row is a highway or next to one. Then for all $u,v$
+\[d_R(u,v)\le d_G(u,v)+2,\]
+and $(n-1)\lfloor 2n/3\rfloor$ edges have been deleted.
+\end{block}
+\textbf{Proof.} Let $u=(r,c)$ and $v=(r',c')$. Pick a highway $h$ with $|r-h|\le1$.
+\begin{enumerate}
+\item \textbf{Step on:} $(r,c)\to(h,c)$, at most $1$ step.
+\item \textbf{Ride:} $(h,c)\to(h,c')$, $|c-c'|$ steps.
+\item \textbf{Step off:} $(h,c')\to(r',c')$, $|h-r'|\le 1+|r-r'|$ steps.
+\end{enumerate}
+The total is at most $|r-r'|+|c-c'|+2=d_G(u,v)+2$.\hfill$\blacksquare$
+\note{\textbf{19:45 (1 min).} No new idea here, and it is a known result: we give a direct proof for grids. Point at each line and ask which picture it was. Every edge used is vertical or on a highway, so it was kept.}
+\end{frame}
+
+%------------------------------------------------------------------ limit
+\begin{frame}{Could anyone do better? Each deletion needs a square}
+\begin{columns}
+\column{.5\textwidth}\centering
+\begin{tikzpicture}[scale=1.5]
+\uncover<2->{\fill[route!18] (1,-1) rectangle (2,-2);}
+\uncover<3->{\fill[gone!15] (3,-1) rectangle (4,-2);}
+\foreach \r in {1,2}\draw[st] (1,-\r)--(2,-\r);
+\foreach \c in {1,2}\draw[st] (\c,-1)--(\c,-2);
+\draw[white,line width=2pt] (1,-1)--(2,-1);\draw[rm] (1,-1)--(2,-1);
+\node[above] at (1.5,-1) {$e$};
+\foreach \r in {1,2}\foreach \c in {1,2}\node[dot] at (\c,-\r) {};
+\uncover<3->{
+\draw[st] (3,-1)--(3,-2)--(4,-2);\draw[rm] (3,-1)--(4,-1);\draw[rm] (4,-1)--(4,-2);
+\foreach \r in {1,2}\foreach \c in {3,4}\node[dot] at (\c,-\r) {};}
+\uncover<2->{\node[text=route] at (1.5,-2.4) {private to $e$};}
+\uncover<3->{\node[text=gone] at (3.5,-2.4) {no use to either};}
+\end{tikzpicture}
+\column{.48\textwidth}
+Delete edge $e$. The rule allows a detour of at most \textbf{3} steps.
+
+\medskip
+\uncover<2->{In a grid, a 3-step detour goes around a \textbf{square} whose other 3 edges are kept.}
+
+\medskip
+\uncover<3->{A square with 2 deleted edges cannot serve either of them.}
+
+\medskip
+\uncover<4->{\kw{So every deleted edge has its own private square}, in which it is the only deleted edge.}
+\end{columns}
+\note{\textbf{20:45 (1 min).} This holds for any design, not only highways. If two deleted edges shared the same private square, that square would have two deleted edges.}
+\end{frame}
+
+\begin{frame}{At most 40\% can ever be deleted}
+Let $m$ edges be deleted, $B$ of them on the outer border. The grid has $(n-1)^2$ squares.
+
+\medskip
+Count (deleted edge, square touching it) pairs in two ways:
+\begin{itemize}
+\item<2-> \textbf{By edge:} inner edges touch 2 squares, border edges 1: \;$2m-B$.
+\item<3-> \textbf{By square:} $m$ private squares have 1 each, the others at most 4:\\
+  $m+4\big((n-1)^2-m\big)$.
+\end{itemize}
+\uncover<4->{\[2m-B\le 4(n-1)^2-3m\quad\Longrightarrow\quad 5m\le 4(n-1)^2+B\le 4n(n-1),\]
+using $B\le4(n-1)$. Out of $2n(n-1)$ edges:}
+\uncover<5->{\[\frac{m}{2n(n-1)}\le\frac{2}{5}=\mathbf{40\%}\]
+\centering{\small A finite version of Liestman and Shermer, \emph{Grid Spanners} (1993), Theorem 3.7.}\par}
+\note{\textbf{21:45 (1.5 min).} $4(n-1)^2+4(n-1)=4n(n-1)$. For $n=3$ this gives at most $4.8$, so 4, which the single highway achieves. Compare: the connectivity argument alone only gives about one half.}
+\end{frame}
+
+\begin{frame}{Why 40\% is hard to reach}
+\begin{columns}
+\column{.48\textwidth}\centering
+\begin{tikzpicture}[scale=.72]
+\Streets{8}{8}\Horz{8}{8}
+\foreach \r/\c in {2/3,3/5,4/2,5/4,6/6}{
+  \draw[white,line width=2.4pt] (\c,-\r) rectangle (\c+1,-\r-1);
+  \draw[rm] (\c,-\r) rectangle (\c+1,-\r-1);}
+\Dots{8}{8}
+\foreach \a/\b/\x/\y in {7/6/8/6,8/6/8/7,8/7/8/8,8/8/7/8,7/8/6/8,6/8/6/7}
+  \draw<2->[rt,line width=2pt] (\a,-\b)--(\x,-\y);
+\Mark{start}{6}{7}{u}\Mark{gone}{7}{6}{v}
+\end{tikzpicture}
+\column{.5\textwidth}
+Delete whole squares, arranged so each deleted edge has its private square. This is part of a pattern that reaches 40\% of edges in the limit.
+
+\medskip
+Every \textbf{single edge} has a 3-step detour.
+
+\medskip
+\uncover<2->{But $u$ to $v$ was \textbf{2} steps and is now \textbf{6}: $+4$, \textbf{not allowed}.}
+
+\medskip
+\uncover<3->{\kw{Detours add up again.} Checking edges is not enough: we must check all pairs.}
+\end{columns}
+\note{\textbf{23:15 (1 min).} The cross tiling of Liestman and Shermer is optimal when only edges are checked. On a $26\times26$ grid, our computer check found increases up to $+20$. So the 40\% limit is not reached by this pattern; whether another pattern reaches it, we do not know.}
+\end{frame}
+
+%------------------------------------------------------------------ higher d
+\newcommand{\CubeBase}{%
+\foreach \x in {0,1,2}\foreach \y in {0,1,2}\draw[st] (\x,\y,0)--(\x,\y,2);
+\foreach \t in {0,1,2}{\draw[hw] (0,\t,1)--(2,\t,1);\draw[hw] (\t,0,1)--(\t,2,1);}
+\foreach \x in {0,1,2}\foreach \y in {0,1,2}\foreach \z in {0,1,2}\node[dot] at (\x,\y,\z) {};}
+\begin{frame}{In 3D: a highway becomes a floor}
+\begin{columns}
+\column{.5\textwidth}\centering
+\begin{tikzpicture}[x={(1.5cm,-.25cm)},y={(.75cm,.55cm)},z={(0cm,1.55cm)}]
+\CubeBase
+\draw<2->[rt] (0,0,2)--(0,0,1);
+\draw<3->[rt] (0,0,1)--(2,0,1);
+\draw<3->[rt] (2,0,1)--(2,2,1);
+\draw<4->[rt] (2,2,1)--(2,2,2);
+\node[circle,fill=start,text=white,inner sep=1.6pt,font=\scriptsize\bfseries] at (0,0,2) {u};
+\node[circle,fill=gone,text=white,inner sep=1.6pt,font=\scriptsize\bfseries] at (2,2,2) {v};
+\end{tikzpicture}
+\column{.48\textwidth}
+Keep \textbf{every elevator} (vertical edge), and \textbf{one full floor} out of every three.
+
+\bigskip
+\begin{enumerate}
+\item<2-> \textbf{Step on:} elevator to the highway floor, at most 1.
+\item<3-> \textbf{Ride:} walk on that floor, no loss.
+\item<4-> \textbf{Step off:} elevator to $v$'s floor, at most 1 extra.
+\end{enumerate}
+\uncover<4->{Here: $1+4+1=6=4+\mathbf2$.}
+
+\medskip
+\uncover<5->{$54$ edges become $30$.}
+\end{columns}
+\note{\textbf{24:15 (1.5 min).} Same three phases. The other floors lose all their edges: two floors, 12 edges each, so 24 deleted. Kept: 18 elevator edges plus 12 on the highway floor.}
+\end{frame}
+
+\begin{frame}{In $d$ dimensions}
+One direction is the elevator. The other $d-1$ directions are kept only on highway layers. \textbf{The proof does not change.} {\small (Also a case of Erd\H{o}s et al.\ 1996.)}
+
+\begin{block}{Share of edges deleted}
+\[\underbrace{\frac{d-1}{d}}_{\text{non-elevator edges}}\times\underbrace{\frac{\lfloor 2n/3\rfloor}{n}}_{\text{non-highway layers}}\]
+\end{block}
+\uncover<2->{\centering
+\begin{tabular}{lcccccc}
+\toprule
+$n=3$ & $d=2$ & $3$ & $4$ & $5$ & $6$ & $7$\\\midrule
+share deleted & 33\% & 44\% & 50\% & 53\% & 56\% & 57\%\\
+\bottomrule
+\end{tabular}
+
+\medskip
+When 3 divides $n$, this climbs towards $\tfrac23$.
+\par}
+\note{\textbf{25:45 (1 min).} More dimensions means more directions in which layers can be emptied: the elevator direction is a smaller and smaller part of the grid.}
+\end{frame}
+
+\begin{frame}{Compared with a greedy algorithm}
+\centering
+Greedy tries edges one at a time and deletes each one the rule still allows.
+
+\medskip
+\begin{tabular}{lrrrr}
+\toprule
+full grid & edges & greedy (DFS) & greedy (random, best of 3) & highways\\\midrule
+$6\times6$ & 60 & 15 & 19 & \textbf{20}\\
+$20\times20$ & 760 & 228 & 211 & \textbf{247}\\
+$3\times3\times3$ & 54 & 16 & 19 & \textbf{24}\\
+$8\times8\times8$ & 1344 & 441 & 441 & \textbf{560}\\
+$4\times4$ & 24 & 6 & \textbf{7} & 6\\
+\bottomrule
+\end{tabular}
+
+{\small Number of edges deleted. Every result was checked on all pairs by computer.}
+
+\bigskip
+\uncover<2->{\textbf{Highways are not always best:} on $4\times4$, random greedy wins.}
+\note{\textbf{26:45 (45 s).} Highways need a complete grid. For an ordinary maze with missing edges, greedy still works and this pattern does not apply.}
+\end{frame}
+
+\begin{frame}{Where these ideas come from}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{.36\textwidth}>{\raggedright\arraybackslash}p{.58\textwidth}@{}}
+\toprule
+\textbf{Source} & \textbf{What it contributes}\\\midrule
+Liestman, Shermer 1991 & keep all edges in some directions, few in the rest, on hypercubes\\[1mm]
+Liestman, Shermer 1993 (\emph{Additive graph spanners}) & ``highway spanners'' of 2D grids\\[1mm]
+Liestman, Shermer 1993 (\emph{Grid spanners}) & the 40\% limit; the cross tiling\\[1mm]
+Liestman, Shermer, Stolte 1996 & highways in $d$ dimensions with small degree, longer detours\\[1mm]
+Erd\H{o}s, Hamburger, Pippert, Weakley 1996 & \textbf{the general theorem}: step on, ride, step off in any product of graphs\\
+\bottomrule
+\end{tabular}
+
+\bigskip
+\uncover<2->{\textbf{In this talk:} a direct proof for grids, placement using $\lceil n/3\rceil$ highways, a finite version of the 40\% limit, and computer experiments.}
+\note{\textbf{27:30 (1 min).} Be explicit that the highway theorem is not new: it is Theorem 1 of Erd\H{o}s et al.\ with $H$ a path and a dominating set of rows. The $\lceil n/3\rceil$ rows are a standard dominating set of a path.}
+\end{frame}
+
+\begin{frame}{What we know and what we don't}
+\centering
+\begin{tikzpicture}[x=.19cm]
+\draw[ink,line width=1pt] (0,0)--(55,0);
+\fill[start!35] (0,.08) rectangle (33.3,.75);
+\fill[hwy!30] (33.3,.08) rectangle (40,.75);
+\fill[gone!20] (40,.08) rectangle (55,.75);
+\node at (16.6,.42) {possible};\node at (36.6,.42) {\textbf{?}};\node at (47.5,.42) {impossible};
+\foreach \x/\t in {0/{0\%},33.3/{$\frac13$},40/{$\frac25$},50/{$\frac12$}}{\draw (\x,.08)--(\x,-.12);\node[below] at (\x,-.12) {\t};}
+\node at (27.5,-1.1) {\small share of edges deleted, large 2D grids};
+\end{tikzpicture}
+
+\bigskip
+\begin{columns}[t]
+\column{.48\textwidth}
+\textbf{\textcolor{start}{Proved}}
+\begin{itemize}
+\item Highways obey $+2$, for every $n$ and $d$.
+\item In 2D they reach $\frac13$; nothing beats $\frac25$.
+\end{itemize}
+\column{.48\textwidth}
+\textbf{\textcolor{gone}{Not answered in what we read}}
+\begin{itemize}
+\item Where between $\frac13$ and $\frac25$ is the truth?
+\item What is best when the maze is not a full grid?
+\end{itemize}
+\end{columns}
+\note{\textbf{28:30 (30 s).} We read five papers; we did not search exhaustively. The older bound of about one half comes from connectivity: $(n-1)^2$ of $2n(n-1)$ edges.}
+\end{frame}
+
+\begin{frame}{Remember one picture}
+\begin{columns}
+\column{.5\textwidth}\centering
+\begin{tikzpicture}[scale=.9]
+\Highway{6}{6}{2,5}
+\draw[rt] (1,-3)--(1,-2);\draw[rt] (1,-2)--(6,-2);\draw[rt] (6,-2)--(6,-4);
+\Mark{start}{3}{1}{u}\Mark{gone}{4}{6}{v}
+\end{tikzpicture}
+\column{.45\textwidth}\Large
+\textbf{Step on} \hfill $\le 1$\\[4mm]
+\textbf{Ride} \hfill no loss\\[4mm]
+\textbf{Step off} \hfill $\le 1$ extra
+
+\bigskip
+\hrule
+\bigskip
+\hfill at most $\mathbf{+2}$
+\end{columns}
+\note{\textbf{29:00 (30 s).} End here and take questions.}
+\end{frame}
+
+\appendix
+\begin{frame}{References}
+\footnotesize
+\begin{itemize}
+\item P.~Erd\H{o}s, P.~Hamburger, R.~E.~Pippert, W.~D.~Weakley. Hypercube subgraphs with minimal detours. \emph{J.~Graph Theory} 23(2), 1996, 119--128.
+\item A.~L.~Liestman, T.~C.~Shermer. Additive spanners for hypercubes. \emph{Parallel Processing Letters} 1(1), 1991, 35--42.
+\item A.~L.~Liestman, T.~C.~Shermer. Grid spanners. \emph{Networks} 23, 1993, 123--133.
+\item A.~L.~Liestman, T.~C.~Shermer. Additive graph spanners. \emph{Networks} 23, 1993, 343--363.
+\item A.~L.~Liestman, T.~C.~Shermer, C.~R.~Stolte. Degree-constrained spanners for multidimensional grids. \emph{Discrete Applied Mathematics} 68, 1996, 119--144.
+\end{itemize}
+\note{Backup slide for questions.}
+\end{frame}
+
+\end{document}
