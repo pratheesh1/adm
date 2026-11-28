@@ -1,0 +1,7 @@
+case,V,E,algorithm,removed,kept,feasible,seconds
+"3x3 maze from the problem statement (Figure 2a). Report: exact removes 1, timestamp removes 1",9,9,exact,1,8,True,7e-05
+"Full 2x3 grid (Figures 1 and 2b). Report: exact removes 2, timestamp removes 1",6,7,exact,2,5,True,3.1e-05
+"3x3 maze that is the full grid minus {(1,1),(2,1)} and {(3,2),(3,3)} (Section 2.2). Report: timestamp keeps 9 edges",9,10,exact,2,8,True,4.9e-05
+"Complete grid [3]^2 (Table 1). Report: exact removes 4, timestamp removes 2, highway removes 4",9,12,exact,4,8,True,8.3e-05
+"Complete grid [4]^2 (Table 1). Report: exact removes 8, timestamp removes 6, highway removes 6",16,24,exact,8,16,True,0.381556
+"Complete grid [5]^2 (Table 1). Report: exact removes 14, timestamp removes 9, highway removes 12",25,40,exact,14,26,True,247.81329

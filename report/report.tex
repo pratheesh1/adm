@@ -1,0 +1,1505 @@
+% Report for CMPT 360, Option 1: Refining a Maze.
+% Layout follows the CCCG-style papers in archive/report/samples/: two
+% columns, numbered sections, references.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.75in,columnsep=0.3in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{tikz}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% Sans-serif headings, as in the CCCG samples
+\titleformat{\section}{\sffamily\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\sffamily\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{1.4ex plus .5ex}{.8ex}
+\titlespacing*{\subsection}{0pt}{1.1ex plus .4ex}{.5ex}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{observation}[theorem]{Observation}
+\crefname{observation}{Observation}{Observations}
+\newtheorem{property}[theorem]{Property}
+\crefname{property}{Property}{Properties}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\newcommand{\dM}{d_M}
+\newcommand{\dR}{d_R}
+\newcommand{\tstamp}{\mathit{tstamp}}
+\newcommand{\depth}{\mathit{depth}}
+\newcommand{\best}{S_{\mathrm{best}}}
+
+% Maze drawings: vertex (r,c) is drawn at (c,-r).
+\tikzset{
+  vtx/.style={circle,fill=black!80,inner sep=1.6pt},
+  tree/.style={line width=1.2pt,black!70},
+  back/.style={line width=1.2pt,red!80!black,dashed},
+  ts/.style={font=\scriptsize\sffamily,inner sep=1pt},
+  el/.style={font=\scriptsize,inner sep=1.5pt,fill=white},
+  hwy/.style={line width=2.4pt,orange!85!black},
+  route/.style={line width=2pt,blue!70!black,->,>=stealth,shorten >=2pt,shorten <=2pt},
+  wide/.style={line width=2.6pt,cyan!60!blue,->,>=stealth,shorten >=2pt,shorten <=2pt},
+}
+\usetikzlibrary{decorations.pathreplacing}
+
+% Grid pictures for the appendix (row r, column c at (c,-r)).
+\newcommand{\GDots}[2]{\foreach \r in {1,...,#1}\foreach \c in {1,...,#2}\node[vtx] at (\c,-\r) {};}
+\newcommand{\GCols}[2]{\foreach \c in {1,...,#2}\draw[tree] (\c,-1)--(\c,-#1);}
+\newcommand{\GRowsAll}[2]{\foreach \r in {1,...,#1}\draw[tree] (1,-\r)--(#2,-\r);}
+\newcommand{\GFull}[2]{\GCols{#1}{#2}\GRowsAll{#1}{#2}\GDots{#1}{#2}}
+% \GHighway{rows}{cols}{highway rows}{removed rows}
+\newcommand{\GHighway}[4]{\GCols{#1}{#2}\foreach \r in {#4}\draw[back] (1,-\r)--(#2,-\r);%
+  \foreach \r in {#3}\draw[hwy] (1,-\r)--(#2,-\r);\GDots{#1}{#2}}
+\newcommand{\GNums}[1]{\foreach \r in {1,...,#1}\node[left,font=\scriptsize,gray] at (.7,-\r) {\r};}
+\newcommand{\GU}[2]{\node[circle,fill=green!50!black,text=white,inner sep=1.2pt,font=\scriptsize\bfseries] at (#2,-#1) {$u$};}
+\newcommand{\GV}[2]{\node[circle,fill=red!80!black,text=white,inner sep=1.2pt,font=\scriptsize\bfseries] at (#2,-#1) {$v$};}
+% Picture on the left, text on the right.
+\newcommand{\Panel}[3][0.38]{\par\medskip\noindent
+  \begin{minipage}[c]{#1\textwidth}\centering #2\end{minipage}\hfill
+  \begin{minipage}[c]{\dimexpr0.96\textwidth-#1\textwidth\relax}#3\end{minipage}\par\medskip}
+
+\title{\sffamily\bfseries Refining a Maze with Additive Stretch Two}
+\author{Pratheesh Soman\\ \small CMPT 360 Algorithm Design Module, Option 1}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section*{Abstract}
+A maze is a connected subgraph of a grid. We study the problem of
+\emph{refining} a maze: deleting as many corridors (edges) as possible so that
+the distance between every pair of cells grows by at most $2$. We first give an
+exact algorithm, which serves as our baseline. It is a backtracking search that
+only ever extends sets of edges that can be removed together, which is valid
+because removing edges never shortens a distance. It is exact but takes
+exponential time; the full $5\times5$ grid already needs about $4$ minutes. We
+then give a heuristic based on DFS timestamps. It tries each non-tree edge
+once, shortest cycle first, and runs in polynomial time, but it is
+not always optimal. Finally, we extend the problem from mazes to complete
+$d$-dimensional grids $[n]^{d}$. A highway construction removes a share
+$\tfrac{d-1}{d}\lfloor 2n/3\rfloor/n$ of the edges in $O(|E|)$ time. On
+small 2D grids we compare it with the exact optimum.
+
+%----------------------------------------------------------------------------
+\section{Baseline Algorithm}\label{sec:baseline}
+%----------------------------------------------------------------------------
+
+\paragraph{Problem and notation.}
+A maze $M=(V,E)$ is a connected subgraph of the $n\times m$ grid graph, and
+$d_G(u,v)$ is the number of edges on a shortest $u$--$v$ path in $G$. We want
+a spanning subgraph $R=(V,E_R)$, $E_R\subseteq E$, with as few edges as
+possible such that
+\begin{equation}\label{eq:stretch}
+  \dR(u,v)\;\le\;\dM(u,v)+2 \qquad\text{for all } u,v\in V.
+\end{equation}
+We call such an $R$ \emph{feasible}, and a set $S\subseteq E$
+\emph{removable} if $M-S$ is feasible. Minimising $|E_R|$ is the same as
+finding a largest removable set. $|V|$ and $|E|$ denote the numbers of
+vertices and edges. A vertex is a tuple $(r,c)$, the cell in row $r$ and
+column $c$, numbered from $1$ with $(1,1)$ at the top left, and an edge is a
+pair $\{u,v\}$ of adjacent cells. Every grid vertex has degree at most $4$, so
+$|E|<2|V|$. \Cref{app:derive} works out the numbers used in the text.
+
+\paragraph{Overview.}
+The baseline is an exhaustive search that returns an optimal refinement. It
+uses one fact: removing edges never shortens a distance, so a removable set
+can be built one edge at a time through removable sets only. The search
+extends only removable sets and abandons a branch as soon as it fails. It is
+simple and provably exact, the reference for the faster methods, but its
+running time is exponential in $|E|$.
+
+\subsection{Structure of removable sets}
+
+\paragraph{Feasibility test.}
+The routine \textsc{Check}$(S)$ runs one breadth-first search (BFS) from every
+vertex of $M-S$ and compares each distance with the table $\dM$, which is
+computed once at the start. It returns \emph{true} exactly when every vertex
+is reached and no entry exceeds $\dM+2$. BFS gives exact distances in an
+unweighted graph, so \textsc{Check} is exact. It costs $|V|$ searches of
+$O(|V|+|E|)$ each, that is $O(|V|(|V|+|E|))=O(|V|^{2})$ time on a grid maze.
+
+\begin{lemma}[Monotonicity]\label{lem:mono}
+If $R'\subseteq R$ are spanning subgraphs of $M$, then
+$d_{R'}(u,v)\ge\dR(u,v)$ for all $u,v$.
+\end{lemma}
+\begin{proof}
+Every path in $R'$ is also a path in $R$.
+\end{proof}
+
+\begin{corollary}[Removable sets are closed under subsets]\label{cor:down}
+If $S$ is removable and $S'\subseteq S$, then $S'$ is removable.
+\end{corollary}
+\begin{proof}
+$M-S\subseteq M-S'$, so by \cref{lem:mono},
+$d_{M-S'}(u,v)\le d_{M-S}(u,v)\le\dM(u,v)+2$ for all $u,v$.
+\end{proof}
+
+\begin{observation}\label{obs:cyc}
+Every removable set has at most $c=|E|-|V|+1$ edges.
+\end{observation}
+\begin{proof}
+$M$ is connected, so $\dM(u,v)$ is finite for all $u,v$, and
+by~\eqref{eq:stretch} so is $\dR(u,v)$. Hence a feasible $R$ is connected and
+has at least $|V|-1$ edges, so at most $|E|-(|V|-1)$ edges are removed.
+\end{proof}
+
+\subsection{The algorithm}
+
+Fix an order $e_1,\dots,e_{|E|}$ of the edges (the code sorts them by their
+endpoints). \Cref{cor:down} says that every removable set
+$S=\{e_{j_1},\dots,e_{j_k}\}$ with $j_1<\dots<j_k$ can be reached from
+$\emptyset$ by adding its edges in index order, and every intermediate set
+$\{e_{j_1},\dots,e_{j_t}\}$ is removable too. \Cref{alg:exact} searches all
+such chains by backtracking. A call \textsc{Extend}$(S,i)$ receives a removable
+set $S$ whose edges all have index below $i$, records it if it is the largest
+seen so far, and tries to add each later edge $e_j$, $j\ge i$; it recurses only
+when \textsc{Check} succeeds. Two cut-offs keep the search small without
+affecting optimality: it stops once $\best$ reaches the upper bound $c$ of
+\cref{obs:cyc}, and it abandons a call once even adding all remaining edges
+could not beat $\best$.
+
+\begin{algorithm}[t]
+\caption{\textsc{ExactRefine}$(M)$}\label{alg:exact}
+\DontPrintSemicolon
+\KwIn{connected maze $M=(V,E)$, edges $e_1,\dots,e_{|E|}$}
+\KwOut{a feasible refinement with the fewest edges}
+$\dM\gets$ BFS from every vertex of $M$;\quad $c\gets |E|-|V|+1$\;
+$\best\gets\emptyset$;\quad \textsc{Extend}$(\emptyset,1)$\;
+\Return $M-\best$\;
+\BlankLine
+\SetKwProg{Fn}{procedure}{}{}
+\Fn{\textsc{Extend}$(S,i)$}{
+  \lIf{$|S|>|\best|$}{$\best\gets S$}
+  \For{$j\gets i$ \KwTo $|E|$}{
+    \lIf{$|\best|=c$}{\Return}
+    \lIf{$|S|+(|E|-j+1)\le|\best|$}{\Return}
+    \If{\textsc{Check}$(S\cup\{e_j\})$}{\textsc{Extend}$(S\cup\{e_j\},\,j+1)$}
+  }
+}
+\end{algorithm}
+
+\paragraph{Example.}
+\Cref{fig:exact} shows the full $2\times3$ grid, with $|V|=6$, $|E|=7$ and $c=2$.
+The search first checks $\{e_1\}$, which passes because the endpoints of $e_1$
+are now $3$ apart instead of $1$. Next it checks $\{e_1,e_2\}$, which fails
+because the top-left corner loses both of its edges. Then it checks
+$\{e_1,e_3\}$, which passes. Since $|\best|=2=c$ the search stops after
+three checks, and returns $5$ edges, a spanning tree. Testing every set of at
+most $c$ edges instead would take $\binom70+\binom71+\binom72=29$ checks.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=1.05]
+  \begin{scope}
+    \draw[tree] (1,-1)--(3,-1) (1,-2)--(3,-2)
+                (1,-1)--(1,-2) (2,-1)--(2,-2) (3,-1)--(3,-2);
+    \node[el] at (1.5,-1) {$e_1$};  \node[el] at (1,-1.5) {$e_2$};
+    \node[el] at (2.5,-1) {$e_3$};  \node[el] at (2,-1.5) {$e_4$};
+    \node[el] at (3,-1.5) {$e_5$};  \node[el] at (1.5,-2) {$e_6$};
+    \node[el] at (2.5,-2) {$e_7$};
+    \foreach \c/\r in {1/1,2/1,3/1,1/2,2/2,3/2} \node[vtx] at (\c,-\r) {};
+    \node[font=\scriptsize] at (2,-2.6) {input: $7$ edges};
+  \end{scope}
+  \begin{scope}[xshift=3.4cm]
+    \draw[tree] (1,-2)--(3,-2) (1,-1)--(1,-2) (2,-1)--(2,-2) (3,-1)--(3,-2);
+    \draw[back] (1,-1)--(3,-1);
+    \foreach \c/\r in {1/1,2/1,3/1,1/2,2/2,3/2} \node[vtx] at (\c,-\r) {};
+    \node[font=\scriptsize] at (2,-2.6) {optimum: $5$ edges};
+  \end{scope}
+\end{tikzpicture}
+\caption{The full $2\times3$ grid. Left: edges in the order the search tries
+them. Right: the optimal refinement found by \cref{alg:exact}; the removed
+set $\{e_1,e_3\}$ is dashed red.}
+\label{fig:exact}
+\end{figure}
+
+\subsection{Correctness}
+
+\begin{theorem}\label{thm:exact}
+\Cref{alg:exact} returns a feasible refinement with the minimum number of
+edges.
+\end{theorem}
+We prove the two parts separately.
+
+\paragraph{Part 1: the output is feasible.}
+We show that every set $S$ passed to \textsc{Extend} is removable.
+\begin{itemize}\setlength\itemsep{0pt}
+\item The first call has $S=\emptyset$, and $M-\emptyset=M$ satisfies
+  $\dM\le\dM+2$.
+\item Every other call has the form \textsc{Extend}$(S\cup\{e_j\},\dots)$, and
+  it is made only after \textsc{Check}$(S\cup\{e_j\})$ returned \emph{true}.
+  \textsc{Check} is exact, so $S\cup\{e_j\}$ is removable.
+\end{itemize}
+$\best$ is only ever set to such a set $S$, so it is removable, and
+$M-\best$ is feasible.
+
+\paragraph{Part 2: the output is optimal.}
+Call a set \emph{visited} if \textsc{Extend} is called on it. We show that
+every removable set $S$ is either visited or no larger than $\best$ at the
+end. Applied to a largest removable set, this
+shows that $\best$ is optimal, since $\best$ is itself removable.
+
+Suppose $S$ is never visited, and list its edges in index order. Let $P$ be
+the longest prefix of $S$ that is visited; it exists because $\emptyset$ is
+visited. Let $e_j$ be the next edge of $S$ after $P$. The call
+\textsc{Extend}$(P,\cdot)$ loops over the edges after $P$, and either
+\begin{itemize}\setlength\itemsep{0pt}
+\item \emph{it reaches $e_j$}: then it runs \textsc{Check}$(P\cup\{e_j\})$,
+  which passes because $P\cup\{e_j\}\subseteq S$ (\cref{cor:down}). So
+  $P\cup\{e_j\}$ is visited, contradicting the choice of $P$. This cannot
+  happen; or
+\item \emph{a cut-off stops it at or before $e_j$}: either $|\best|=c$, the most any
+  removable set has (\cref{obs:cyc}), or not even all remaining edges added
+  to $P$ could beat $\best$. $S$ is $P$ plus some of those remaining edges, so
+  in both cases $|S|\le|\best|$ (example in \cref{app:d-cut}).
+\end{itemize}
+$\best$ never shrinks, so $|S|\le|\best|$ at the end.\hfill$\square$
+
+\subsection{Running time}
+
+\begin{theorem}\label{thm:time}
+Let $N$ be the number of removable sets of $M$. \Cref{alg:exact} runs in
+$O\big(N\,|E|\,|V|(|V|+|E|)\big)$ time and $O(|V|^{2})$ space. Since
+$N\le\sum_{k=0}^{c}\binom{|E|}{k}\le 2^{|E|}$ and $|E|<2|V|$, this is $2^{O(|V|)}$ on
+grid mazes.
+\end{theorem}
+\begin{proof}
+\textsc{Extend} is called only on removable sets, and each removable set has
+exactly one sorted order, so it is reached by at most one chain of calls.
+Hence there are at most $N$ calls. Each call runs at most $|E|$ checks of cost
+$O(|V|(|V|+|E|))$, and computing $\dM$ costs the same as one check. By
+\cref{obs:cyc} removable sets have at most $c$ edges, which bounds $N$. The
+distance table takes $O(|V|^{2})$ space, and the recursion is at most $c\le |E|$
+levels deep with $O(|E|)$ space per level for the current set.
+\end{proof}
+
+\paragraph{Limitations.}
+Only removable sets are ever extended, so the search grows with the number of
+removable sets rather than with all $\binom{|E|}{k}$ subsets. This number is
+still exponential: on the full $4\times4$ grid ($|E|=24$, $c=9$) the search
+runs $17{,}453$ checks, against $2{,}579{,}130$ subsets of at most $9$ edges.
+Every check also recomputes all $|V|$ BFS rows from scratch, although adding
+one edge to $S$ changes only some of them.
+
+%----------------------------------------------------------------------------
+\section{DFS-Timestamp Heuristic}\label{sec:dfs}
+%----------------------------------------------------------------------------
+
+\paragraph{Overview.}
+This heuristic gives up optimality
+for speed. It makes one depth-first search (DFS) of $M$ and records the
+\emph{timestamp}, depth and parent of each vertex. The DFS tree $T$ is always
+kept, so $R$ stays connected. Every other edge closes exactly one cycle with
+$T$; the timestamps tell us which endpoint is the ancestor, and the depths give
+the length of that cycle in $O(1)$ time. The algorithm
+tries to delete the non-tree edges one at a time, shortest cycle first, and
+keeps a deletion only if a full distance check confirms~\eqref{eq:stretch}.
+Each edge is tried once.
+
+\subsection{The algorithm}
+
+\paragraph{Step 1: DFS with timestamps.}
+An iterative DFS starts at the smallest vertex $s_0$ in $(\text{row},\text{col})$
+order and visits neighbours in sorted order. When a vertex $v$ is first
+reached from $u$ it receives the next timestamp $\tstamp(v)$, its parent
+$u$, and $\depth(v)=\depth(u)+1$. The edges $\{v,\text{parent}(v)\}$ form a
+spanning tree $T$ of $M$. If some vertex is never reached, $M$ is not
+connected and the input is rejected.
+
+\paragraph{Step 2: back edges from timestamps.}
+In a DFS of an undirected graph every edge is either a tree edge or a
+\emph{back edge}, joining a vertex to one of its ancestors
+\cite[Theorem~22.10]{clrs} (see \cref{app:d-back}). An ancestor is always discovered before its
+descendants, so we name the endpoints of a non-tree edge $\{a,b\}$ so that
+$\tstamp(a)<\tstamp(b)$. Then $a$ is an ancestor of $b$, and the edge closes the cycle consisting of the tree
+path from $a$ down to $b$ plus the edge itself, of length
+\begin{equation}\label{eq:cycle}
+  \ell(a,b) \;=\; \depth(b)-\depth(a)+1 .
+\end{equation}
+Finish times are not needed. A non-tree edge is recognised by
+$\tstamp(a)<\tstamp(b)$ and $\text{parent}(b)\ne a$. There are exactly
+$c=|E|-|V|+1$ back edges, one per independent cycle of $M$. They are sorted by
+$\ell$ (ties by vertex order), so that edges on short cycles, whose removal
+lengthens distances the least, are tried first.
+
+\paragraph{Step 3: one pass of tentative deletions.}
+The algorithm computes the distance table $\dM$ with one BFS per vertex, and
+starts from $R=M$. For each back edge $(a,b)$ in sorted order it deletes
+$(a,b)$ from $R$ and runs a BFS in $R-ab$ from every source $s$, stopping as
+soon as some distance exceeds $\dM(s,v)+2$. If none does, the deletion is
+kept; otherwise the edge is put back.
+
+\begin{algorithm}[t]
+\caption{\textsc{TimestampRefine}$(M)$}\label{alg:dfs}
+\DontPrintSemicolon
+\KwIn{connected maze $M=(V,E)$}
+\KwOut{feasible refinement $R\supseteq T$}
+run DFS from $s_0$; record $\tstamp$, parent, $\depth$\;
+$B\gets$ non-tree edges $(a,b)$ with $\tstamp(a)<\tstamp(b)$\;
+sort $B$ by $\ell(a,b)=\depth(b)-\depth(a)+1$\;
+$\dM\gets$ BFS from every vertex of $M$;\quad $R\gets M$\;
+\ForEach{$(a,b)\in B$ \textbf{in order}}{
+  $R\gets R-ab$;\quad $ok\gets$ \textbf{true}\;
+  \ForEach{$s\in V$}{
+    $\delta\gets$ BFS from $s$ in $R$\;
+    \If{$\delta(v)>\dM(s,v)+2$ for some $v$}{$ok\gets$ \textbf{false}; \textbf{break}}
+  }
+  \lIf{\textbf{not} $ok$}{$R\gets R+ab$}
+}
+\Return $R$\;
+\end{algorithm}
+
+\Cref{alg:dfs} summarises the three steps.
+
+\paragraph{Example.}
+\Cref{fig:example} runs the algorithm on the $3\times3$ maze from the problem
+statement. The DFS from $(1,1)$ discovers the vertices in the order shown.
+Of the $9$ edges, $8$ are tree edges and one, $\{(2,1),(3,1)\}$, is a back
+edge with $\ell=\depth(3,1)-\depth(2,1)+1=4-1+1=4$. Deleting it raises
+$d((2,1),(3,1))$ from $1$ to $3$ and no other distance by more than $2$, so it
+is removed. The result is the spanning tree $T$ with $8$ edges, which is
+optimal because a connected graph on $9$ vertices needs $8$ edges.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=1.05,
+    par/.style={tree,->,>=stealth,shorten >=3pt,shorten <=3pt}]
+  \begin{scope}
+  % arrows from each vertex to its parent
+  \foreach \a/\b in {{1,-2}/{1,-1}, {2,-2}/{1,-2}, {2,-1}/{2,-2}, {3,-2}/{2,-2},
+                     {3,-1}/{3,-2}, {2,-3}/{2,-2}, {1,-3}/{2,-3}, {3,-3}/{2,-3}}
+    \draw[par] (\a)--(\b);
+  \draw[back] (1,-2)--(1,-3);
+  % column/row/timestamp/depth
+  \foreach \c/\r/\t/\d in {1/1/0/0, 1/2/1/1, 2/2/2/2, 2/1/3/3, 3/2/4/3, 3/1/5/4,
+                           2/3/6/3, 1/3/7/4, 3/3/8/4}
+    \node[vtx,label={[ts]above right:\t\,$|$\,\d}] at (\c,-\r) {};
+  \node[font=\scriptsize] at (2,-3.55) {(a) $9$ edges $\to$ $8$};
+  \end{scope}
+  \begin{scope}[xshift=3.3cm,yshift=-.5cm]
+  \foreach \a/\b in {{2,-1}/{1,-1}, {3,-1}/{2,-1}, {3,-2}/{3,-1}, {2,-2}/{3,-2},
+                     {1,-2}/{2,-2}}
+    \draw[par] (\a)--(\b);
+  \draw[line width=1.2pt,gray!60] (1,-1)--(1,-2);
+  \draw[back] (2,-1)--(2,-2);
+  \foreach \c/\r/\t/\d in {1/1/0/0, 2/1/1/1, 3/1/2/2, 3/2/3/3, 2/2/4/4, 1/2/5/5}
+    \node[vtx,label={[ts]above right:\t\,$|$\,\d}] at (\c,-\r) {};
+  \node[font=\scriptsize] at (2,-3.05) {(b) $7$ edges $\to$ $6$};
+  \end{scope}
+\end{tikzpicture}
+\caption{The DFS heuristic. Each vertex $v$ is labelled
+$\tstamp(v)\,|\,\depth(v)$, and each tree edge is an arrow from a vertex to
+its parent. Removed back edges are dashed red; kept back edges are grey.
+(a)~The $3\times3$ example: the only back edge, $\{(2,1),(3,1)\}$, has
+$\ell=4-1+1=4$ and is removed. (b)~The full $2\times3$ grid: the DFS tree is a
+Hamiltonian path, and the back edge $\{(1,1),(2,1)\}$, with $\ell=5-0+1=6$,
+must stay. The optimum has $5$ edges (\cref{fig:exact}).}
+\label{fig:example}
+\end{figure}
+
+\subsection{Correctness}
+
+\begin{theorem}\label{thm:dfs}
+\Cref{alg:dfs} returns a feasible refinement $R$ with $T\subseteq R$.
+Moreover no single back edge of $R$ can be deleted without
+violating~\eqref{eq:stretch}.
+\end{theorem}
+\begin{proof}
+\emph{Feasibility.} Initially $R=M$: no edge is removed yet, so
+$\dR=\dM\le\dM+2$. A deletion is kept
+only after the BFS rows from all sources in $R-ab$ were compared with $\dM$
+and none violated~\eqref{eq:stretch}. BFS gives exact distances, so $R$ is
+feasible after every step. Tree edges are never deleted, so $T\subseteq R$
+and every BFS reaches all vertices.
+
+\emph{A back edge cannot be deleted.} Let $e$ be a back edge left in $R$. When
+$e$ was tried, deleting it moved some pair $u,v$ more than $2$ steps further
+apart than in $M$, so $e$ was put back. Afterwards the algorithm only deletes
+edges, and by \cref{lem:mono} deleting edges never shortens a distance. So
+deleting $e$ from the final $R$ would leave $u$ and $v$ at least as far apart
+as in that test, which still violates~\eqref{eq:stretch}.
+\end{proof}
+
+By \cref{lem:mono}, trying each back edge once is as good as repeating
+the pass until nothing changes: an edge rejected once is rejected forever.
+
+\paragraph{Limitations.}
+\Cref{thm:dfs} does not say that $R$ is optimal, and it is not. Two choices
+are fixed in advance and never revisited. First, $T$ is kept entirely, so the
+answer can only be as good as the DFS tree. On the full $2\times3$ grid
+(\cref{fig:example}b) the DFS tree is a Hamiltonian path. The back edge on the
+$4$-cycle is removed, but the remaining back edge cannot be, because without
+it the two left corners would be $5$ apart instead of $1$. The algorithm
+returns $6$ edges, while the exact search finds $5$ (\cref{fig:exact}).
+Second, because tree edges are never tried, $R$ need not even be
+\emph{inclusion-minimal}: on the $3\times3$ maze that is the full grid minus
+$\{(1,1),(2,1)\}$ and $\{(3,2),(3,3)\}$, the algorithm keeps $9$ edges
+although the tree edge $\{(2,1),(3,1)\}$ could still be deleted.
+
+
+\subsection{Running time}
+
+\begin{theorem}\label{thm:dfstime}
+\Cref{alg:dfs} runs in $O\big(c\,|V|\,(|V|+|E|)\big)$ time and $O(|V|^{2})$ space,
+where $c=|E|-|V|+1$. On grid mazes this is $O(|V|^{3})$.
+\end{theorem}
+\begin{proof}
+The DFS takes $O(|V|+|E|)$ time and sorting the $c$ back edges $O(|E|\log |E|)$.
+Computing $\dM$ takes $|V|$ BFS runs of $O(|V|+|E|)$ each. For each back edge the
+algorithm runs at most $|V|$ BFS searches and compares each row with $\dM$ in
+$O(|V|)$, which is $O(|V|(|V|+|E|))$ per back edge. Multiplying by the $c$ back edges
+gives the bound, which dominates the other terms. On a grid maze $|E|<2|V|$, so
+$c\le |V|$ and $|V|+|E|=O(|V|)$, giving $O(|V|^{3})$. The distance table
+$\dM$ takes $O(|V|^{2})$ space.
+\end{proof}
+
+%----------------------------------------------------------------------------
+\section{Extension: Complete \texorpdfstring{$d$}{d}-Dimensional Grids}\label{sec:ddim}
+%----------------------------------------------------------------------------
+
+\paragraph{Problem.}
+For $n\ge2$ and $d\ge2$, the complete grid $[n]^{d}$ has vertex set
+$\{1,\dots,n\}^{d}$, so a vertex is a $d$-tuple $x=(x_1,\dots,x_d)$, with an
+edge between two vertices that differ by exactly
+$1$ in exactly one coordinate. We keep constraint~\eqref{eq:stretch} with
+$M=[n]^{d}$ and again ask for a largest removable set. The full $n\times n$ maze is the case $d=2$. For each of the $d$
+axes there are $n^{d-1}$ lines parallel to it, each with $n-1$ edges, so
+\[
+  |V|=n^{d},\qquad |E|=d\,(n-1)\,n^{d-1}.
+\]
+Distances now have a closed form, $d_G(x,y)=\sum_i|x_i-y_i|$
+(\cref{lem:manhattan}), but the exact search already needs about $4$~minutes
+for the $5\times5$ grid, so we use a construction and compare it with the
+exact optimum where we can.
+
+\paragraph{A construction: highway layers.}
+Call axis $1$ the \emph{elevator} axis, and the set of vertices with
+$x_1=h$ \emph{layer} $h$. Let $H\subseteq[n]$ be a set of layers such that
+every $i\in[n]$ has some $h\in H$ with $|i-h|\le1$ (every layer is a
+highway or right next to one). For example
+$H=\{2,5,8,\dots\}\cap[n]$, with $n$ added when $n\equiv1\pmod 3$, works and has
+$\lceil n/3\rceil$ elements. The refinement keeps every edge along the
+elevator axis, and keeps an edge along any other axis only if it lies in a
+layer of $H$, a \emph{highway layer}. In 2D the layers are rows and the
+highways are rows $2,5,8,\dots$; in 3D they are floors.
+
+\begin{theorem}[Highway layers]\label{thm:highway}
+The highway refinement of $[n]^{d}$ is feasible and removes
+$\lfloor 2n/3\rfloor(d-1)(n-1)\,n^{d-2}$ edges, a share of
+\[
+  \frac{d-1}{d}\cdot\frac{\lfloor 2n/3\rfloor}{n}
+\]
+of all edges.
+\end{theorem}
+
+The proof is in \cref{app:highway} (2D) and \cref{app:split}
+($d$ dimensions): every route
+\emph{steps on} to a nearby highway, \emph{rides} it, and \emph{steps off}, and
+only the first and last phase can cost one step each beyond $d_G$. The
+feasibility part is a special case of Theorem~1 of Erd\H{o}s
+et al.~\cite{erdos}: in a product $H\times L$, keep all edges of $H$, and the
+edges of $L$ only at a dominating set $T$ of $H$; here $H$ is the elevator
+axis and $T$ the highway layers. Liestman and
+Shermer~\cite{ls-additive} use a related highway construction for 2D grids.
+
+\paragraph{The highway algorithm.}
+\Cref{alg:highway} builds this refinement without search: it keeps an edge if
+it is an elevator edge or lies in a highway layer, which depends only on the
+first coordinates of its endpoints.
+
+\begin{algorithm}[t]
+\caption{\textsc{HighwayRefine}$([n]^{d})$}\label{alg:highway}
+\DontPrintSemicolon
+\KwIn{the complete grid $G=[n]^{d}$}
+\KwOut{a feasible refinement $R$ of $G$}
+$H\gets\{2,5,8,\dots\}\cap[n]$\;
+\lIf{$n\equiv1\pmod3$}{$H\gets H\cup\{n\}$}
+$R\gets(V,\emptyset)$\;
+\ForEach{edge $xy\in E$}{
+  \tcp{$x$ and $y$ differ in exactly one axis}
+  \If{$x_1\ne y_1$ \textbf{or} $x_1\in H$}{add $xy$ to $R$}
+}
+\Return $R$\;
+\end{algorithm}
+
+\paragraph{Example.}
+On the $5\times5$ grid (\cref{fig:highway5}), $H=\{2,5\}$ and the $12$
+edges of rows $1$, $3$ and $4$ are removed, as \cref{thm:highway} predicts.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[scale=.48]
+  \GHighway{5}{5}{2,5}{1,3,4}
+  \draw[route,->] (1,-1)--(1,-2)--(5,-2)--(5,-1);
+  \GU{1}{1}\GV{1}{5}
+  % layer labels on the right
+  \foreach \r in {1,3,4}
+    \node[right,font=\scriptsize,gray] at (5.3,-\r) {layer \r};
+  \foreach \r in {2,5}
+    \node[right,font=\scriptsize\bfseries,text=orange!85!black] at (5.3,-\r)
+      {layer \r: highway};
+  % elevator label below the columns
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror},gray]
+    (1,-5.35)--(5,-5.35) node[midway,below=4pt,font=\scriptsize,gray]
+    {elevator edges (vertical): all kept};
+\end{tikzpicture}
+\caption{\Cref{alg:highway} on the $5\times5$ grid. All elevator (vertical)
+edges are kept. Highways (layers $2$ and $5$) are orange; the horizontal edges
+of the other layers are removed (dashed red). The trip from $u$ to $v$ takes
+$6=d_G(u,v)+2$ steps.}
+\label{fig:highway5}
+\end{figure}
+
+\paragraph{Correctness and running time.}
+The output is exactly the refinement of \cref{thm:highway}, so it is
+feasible. Choosing $H$ takes $O(n)$ time and the loop does $O(1)$ work per
+edge, so the algorithm runs in $O(|E|)=O(d\,|V|)$ time. This compares with
+$O(c\,|V|(|V|+|E|))$ for the DFS heuristic and exponential time for the exact
+search. Our implementation confirms the $+2$ condition and the edge count
+on every complete grid in our tests (\cref{sec:exp}). It only applies to
+complete grids.
+
+The same theorem gives the construction with $k$ elevator axes, with a
+dominating set of $[n]^{k}$ in place of $H$ (\cref{app:split}). With $k=2$ it
+beats $k=1$ on $[4]^{5}$ ($1728$ against $1536$ removed edges) and on
+$[4]^{6}$ ($9216$ against $7680$).
+
+\paragraph{Upper bound.}
+\Cref{obs:cyc} still applies: at most $|E|-|V|+1$ edges can be removed.
+
+\begin{table}[t]
+\centering\footnotesize\setlength\tabcolsep{4pt}
+\caption{Edges removed from complete grids $[n]^{d}$. DFS: \cref{sec:dfs}.
+Rand: one-pass test over all edges in random order, best of $3$ seeds. Hwy:
+\cref{thm:highway}. Opt: exact search (\cref{sec:baseline}). UB: the upper
+bound $|E|-|V|+1$ (\cref{obs:cyc}).
+Every result was checked on all pairs; a dash means not computed.}
+\label{tab:ddim}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+$d$ & $n$ & $|E|$ & DFS & Rand & Hwy & Opt & UB\\
+\midrule
+2 & 3 & 12 & 2 & 4 & 4 & 4 & 4\\
+2 & 4 & 24 & 6 & 7 & 6 & 8 & 9\\
+2 & 5 & 40 & 9 & 13 & 12 & 14 & 16\\
+2 & 6 & 60 & 15 & 19 & 20 & -- & 25\\
+2 & 20 & 760 & 228 & 211 & 247 & -- & 361\\
+3 & 5 & 300 & 98 & 109 & 120 & -- & 176\\
+3 & 8 & 1344 & 441 & 441 & 560 & -- & 833\\
+4 & 3 & 216 & 79 & 87 & 108 & -- & 136\\
+4 & 5 & 2000 & 711 & 737 & 900 & -- & 1376\\
+5 & 3 & 810 & 311 & 341 & 432 & -- & 568\\
+6 & 3 & 2916 & 1168 & 1240 & 1620 & -- & 2188\\
+6 & 4 & 18432 & -- & -- & 9216$^{\dagger}$ & -- & 14337\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+{\scriptsize $^{\dagger}$ With $k=2$ elevator axes; one axis removes $7680$.}
+\end{table}
+
+\section{Discussion: How Close to Optimal?}\label{sec:discussion}
+
+\paragraph{Small 2D grids.}
+Here the exact search gives the true optimum (\cref{tab:ddim}). For $n=3$ the
+highways remove $4$ edges, which equals both the optimum and the upper bound
+$c=4$, so the construction is optimal. For $n=4$ and $n=5$ it
+is not: the optimum removes $8$ and $14$ edges, the highways $6$ and $12$.
+\Cref{fig:grid4} in the appendix shows an optimal refinement of the
+$4\times4$ grid. It is not
+made of layers: it removes edges along both axes, in an irregular pattern.
+\paragraph{Large 2D grids.}
+The highways remove a share $\lfloor 2n/3\rfloor/(2n)$, exactly $\tfrac13$
+when $3$ divides $n$, and the upper bound allows a share
+$\tfrac{n-1}{2n}<\tfrac12$. The true share for large $n$ lies between the two;
+we do not know where. A better upper bound must account for detours adding up
+along a route (\cref{app:warmup}).
+
+\paragraph{Higher dimensions.}
+With one elevator axis the highways remove less than
+$\tfrac23\cdot\tfrac{d-1}{d}<\tfrac23$ of the edges. For $d\ge3$ we have no exact optimum: $[3]^{3}$ already has $28$ independent
+cycles.
+
+\paragraph{Heuristics.}
+The DFS heuristic never beat the highways on complete grids, and usually
+removed clearly fewer ($441$ against $560$ on $[8]^{3}$). Random-order greedy
+beat them on $4\times4$ and $5\times5$, and on $[4]^{3}$ and $[4]^{4}$ (not
+in the table), but did not reach the optimum where we know it.
+
+%----------------------------------------------------------------------------
+\section{Experimental Evaluation}\label{sec:exp}
+%----------------------------------------------------------------------------
+
+\paragraph{Setup.}
+The main test set holds every maze and grid in \cref{sec:dfs} and
+\cref{tab:ddim}: $16$ cases from $7$ to $18{,}432$ edges. A second set holds
+the $12$ mazes and grids drawn in the figures; the outputs match every figure
+edge for edge. Every output
+was timed and checked on all pairs by BFS. All runs used Python~3.14 (standard library
+only) on an Apple M3~Pro, one run per case. The exact search was run up to
+$40$ edges and the two heuristics up to $3000$ edges, which covers every column
+of \cref{tab:ddim} (Hwy with one elevator axis for $[4]^{6}$). Every output
+was feasible and matched the report.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{runtime.pdf}
+\caption{Running time against $|E|$, both on log scales. Each point is one
+test case.}
+\label{fig:runtime}
+\end{figure}
+
+\paragraph{Results.}
+\Cref{fig:runtime} shows the four algorithms. The exact search grows
+exponentially: $0.4$~s on the $4\times4$ grid ($24$ edges), $248$~s on the
+$5\times5$ grid ($40$ edges). The timestamp heuristic grows polynomially, with
+slope about $2.9$ on the log-log plot, in line with the $O(|V|^{3})$ bound of
+\cref{thm:dfstime}; it finishes $[3]^{6}$ ($2916$ edges) in $137$~s. The
+random-order greedy makes the same check for three orders of all edges and is
+about three times slower ($430$~s). The highway construction is linear and
+needs $3$~ms even for $[4]^{6}$.
+
+\begin{thebibliography}{9}\footnotesize\setlength\itemsep{0pt}
+\bibitem{clrs}
+T.~H. Cormen, C.~E. Leiserson, R.~L. Rivest, and C.~Stein.
+\emph{Introduction to Algorithms}, 3rd edition. MIT Press, 2009.
+
+\bibitem{erdos}
+P.~Erd\H{o}s, P.~Hamburger, R.~E. Pippert, and W.~D. Weakley.
+Hypercube subgraphs with minimal detours.
+\emph{Journal of Graph Theory}, 23(2):119--128, 1996.
+
+\bibitem{ls-grid}
+A.~L. Liestman and T.~C. Shermer.
+Grid spanners.
+\emph{Networks}, 23:123--133, 1993.
+
+\bibitem{ls-additive}
+A.~L. Liestman and T.~C. Shermer.
+Additive graph spanners.
+\emph{Networks}, 23:343--363, 1993.
+\end{thebibliography}
+
+%----------------------------------------------------------------------------
+\onecolumn
+\raggedbottom
+\appendix
+\captionsetup{hypcap=false}
+\section{Proofs for Complete Grids}\label{app:proofs}
+%----------------------------------------------------------------------------
+
+This appendix proves the results of \cref{sec:ddim}. The highway
+construction and its version with several elevator axes are special cases of
+Theorem~1 of Erd\H{o}s et al.~\cite{erdos}; the figures present that result,
+specialised to complete grids, in a visual form. Liestman and
+Shermer~\cite{ls-additive} use a related highway construction for 2D grids. Throughout, vertex $(r,c)$ is in row $r$ and
+column $c$, thick orange lines are \emph{highways}, dashed red lines are
+removed edges, blue arrows are routes, and $u$ (green) and $v$ (red) are the
+two ends of a trip.
+
+%----------------------------------------------------------------------------
+\subsection{Distance means fewest steps}
+
+\Panel[0.28]{%
+\begin{tikzpicture}[scale=.75]
+  \GFull{4}{4}
+  \draw[route] (1,-1)--(1,-3); \draw[route] (1,-3)--(4,-3);
+  \GU{1}{1}\GV{3}{4}
+\end{tikzpicture}
+\captionof{figure}{$2$ rows down, $3$ columns across: $5$ steps.}\label{fig:a-dist}
+}{%
+Each step changes either the row or the column by one. To get from $u$ to $v$
+in \cref{fig:a-dist} we must change the row twice and the column three times,
+so no route is shorter than $5$, and the route drawn has exactly $5$ steps.
+The same holds in every dimension.
+
+\begin{lemma}\label{lem:manhattan}
+In $[n]^{d}$, $d_G(x,y)=\sum_{i=1}^{d}|x_i-y_i|$.
+\end{lemma}
+\begin{proof}
+Every edge changes one coordinate by $1$, so every path needs at least
+$\sum_i|x_i-y_i|$ edges. Changing the coordinates one at a time, each directly
+from $x_i$ to $y_i$, gives a path of exactly that length.
+\end{proof}
+}
+
+%----------------------------------------------------------------------------
+\subsection{Two warm-ups}\label{app:warmup}
+
+\Panel[0.28]{%
+\begin{tikzpicture}[scale=1.3]
+  \draw[tree] (1,-1)--(1,-2)--(2,-2)--(2,-1);
+  \draw[back] (1,-1)--(2,-1);
+  \GDots{2}{2}
+  \draw[route] (1,-1)--(1,-2); \draw[route] (1,-2)--(2,-2); \draw[route] (2,-2)--(2,-1);
+  \GU{1}{1}\GV{1}{2}
+\end{tikzpicture}
+\captionof{figure}{Down, across, up: $3=1+2$.}\label{fig:a-square}
+}{%
+\textbf{Deleting one edge costs exactly $2$.} Before, $u$ and $v$ are $1$ step
+apart. After deleting the edge $uv$, the best possible route goes around a
+square: down, across, up, which is $3$ steps (\cref{fig:a-square}). Since
+$3=1+2$, constraint~\eqref{eq:stretch} allows this deletion. This ``around a
+square'' move is the idea behind everything that follows.
+}
+
+\Panel[0.38]{%
+\begin{tikzpicture}[scale=.85]
+  \foreach \c in {1,...,5}\draw[tree] (\c,-1)--(\c,-2);
+  \foreach \a/\b in {2/3,4/5}{\draw[tree] (\a,-1)--(\b,-1); \draw[back] (\a,-2)--(\b,-2);}
+  \foreach \a/\b in {1/2,3/4}{\draw[tree] (\a,-2)--(\b,-2); \draw[back] (\a,-1)--(\b,-1);}
+  \GDots{2}{5}
+  \foreach \a/\b/\y in {1/2/-2,2/3/-1,3/4/-2,4/5/-1}\draw[route] (\a,\y)--(\b,\y);
+  \draw[route] (1,-1)--(1,-2); \draw[route] (2,-2)--(2,-1);
+  \draw[route] (3,-1)--(3,-2); \draw[route] (4,-2)--(4,-1);
+  \GU{1}{1}\GV{1}{5}
+\end{tikzpicture}
+\captionof{figure}{Each deletion alone is fine, but $u$ to $v$ grows from $4$
+to $8$.}\label{fig:a-zigzag}
+}{%
+\textbf{But detours can add up.} In \cref{fig:a-zigzag} horizontal edges are
+deleted alternately from the top and the bottom row. Each deleted edge on its
+own has a $3$-step detour, so each one passes the test of
+\cref{fig:a-square}. Yet the trip along the top row is forced to switch rows
+four times: straight across was $4$ steps, now it is $8$, an increase of $4$.
+
+\smallskip
+\emph{Lesson:} one trip may pay for a detour \emph{only once}. We need a
+design in which every trip detours at most once and then runs straight.
+}
+
+%----------------------------------------------------------------------------
+\subsection{The highway theorem in 2D}\label{app:highway}
+
+\Panel[0.28]{%
+\begin{tikzpicture}[scale=1.05]
+  \GHighway{3}{3}{2}{1,3}
+  \draw[route] (1,-1)--(1,-2); \draw[route] (1,-2)--(3,-2); \draw[route] (3,-2)--(3,-1);
+  \foreach \r/\c/\l in {1/1/a,1/2/b,1/3/c,2/1/d,2/2/e,2/3/f,3/1/g,3/2/h,3/3/i}
+    \node[font=\scriptsize] at (\c+.2,-\r+.22) {$\l$};
+\end{tikzpicture}
+\captionof{figure}{One highway in row $2$: $12$ edges become $8$.}\label{fig:a-3x3}
+}{%
+\textbf{The idea: build a highway.} Keep \emph{every} vertical edge, and keep
+horizontal edges only in row $2$, the highway (\cref{fig:a-3x3}). The trip from
+$a$ to $c$ was $2$ steps. Now it has three phases: \emph{step on} ($1$ down),
+\emph{ride} ($2$ across), \emph{step off} ($1$ up), in total $4=2+2$.
+
+\smallskip
+\begin{tabular}{@{}lccl@{}}
+\toprule
+trip & full grid & highway & \\ \midrule
+$a$ to $g$ & 2 & 2 & no change\\
+$a$ to $i$ & 4 & 4 & the highway lies between them\\
+$a$ to $f$ & 3 & 3 & no change\\
+$g$ to $h$ & 1 & 3 & same non-highway row: $+2$\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Only trips inside the same non-highway row get longer, and only by $2$. Nine
+vertices need $8$ edges to stay connected, so $8$ is optimal here.
+}
+
+\Panel[0.32]{%
+\begin{tikzpicture}[scale=.55]
+  \GHighway{6}{6}{2,5}{1,3,4,6}\GNums{6}
+\end{tikzpicture}
+\captionof{figure}{Highways in rows $2$ and $5$.}\label{fig:a-6x6}
+}{%
+\textbf{A bigger grid.} In the $6\times6$ grid of \cref{fig:a-6x6} the
+highways are rows $2$ and $5$. Row $1$ and row $3$ are next to row $2$; rows
+$4$ and $6$ are next to row $5$. This is the \emph{only} property of the
+highway rows $H$ that the proof uses:
+\begin{center}
+\fbox{\parbox{.9\linewidth}{\begin{property}[Highway property]\label{prop:highway}
+Every row is a highway or right next to one: for each row $r$ there is
+$h\in H$ with $|r-h|\le1$.
+\end{property}}}
+\end{center}
+One highway serves three rows: the one above it, itself, and the one below.
+}
+
+\Panel[0.32]{%
+\begin{tikzpicture}[scale=.55]
+  \GHighway{6}{6}{2,5}{1,3,4,6}\GNums{6}
+  \draw[route] (1,-3)--(1,-2); \draw[route] (1,-2)--(6,-2); \draw[route] (6,-2)--(6,-4);
+  \GU{3}{1}\GV{4}{6}
+\end{tikzpicture}
+\captionof{figure}{Step on $1$, ride $5$, step off $2$.}\label{fig:route}
+}{%
+\textbf{A hard trip.} In \cref{fig:route}, $u=(3,1)$ and $v=(4,6)$, so
+$d_G(u,v)=1+5=6$. Using highway $2$: step on to row $2$ ($1$ step), ride
+across ($5$ steps), step off down to row $4$ ($2$ steps), in total $8=6+2$.
+This is the worst kind of trip: both rows lie \emph{between} the highways, so
+whichever highway we use, we overshoot. Highway $5$ is no better:
+$2+5+1=8$. The next three figures look at the three phases one at a time.
+}
+
+\Panel[0.40]{%
+\begin{tikzpicture}[scale=.5]
+  \foreach \r/\t in {1/0,2/1,3/0,4/0,5/1,6/0}{
+    \ifnum\t=1 \draw[hwy] (0,-\r)--(6,-\r);\else\draw[back] (0,-\r)--(6,-\r);\fi
+    \node[left,font=\scriptsize] at (-.2,-\r) {row \r};}
+  \foreach \a/\b/\x in {1/2/1,3/2/2,4/5/4,6/5/5}\draw[route] (\x,-\a)--(\x,-\b);
+  \draw[decorate,decoration={brace,amplitude=4pt}] (6.3,-.7)--(6.3,-3.3)
+    node[midway,right=5pt,font=\scriptsize]{served by highway 2};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (6.3,-3.7)--(6.3,-6.3)
+    node[midway,right=5pt,font=\scriptsize]{served by highway 5};
+\end{tikzpicture}
+\captionof{figure}{Phase 1: every row reaches a highway in at most one step.}\label{fig:a-phase1}
+}{%
+\textbf{Phase 1: stepping on costs at most $1$.} Let $u$ be in row $r$ and let
+$h$ be a highway row with $|r-h|\le1$, which exists by \cref{prop:highway}. The
+step on goes vertically from $(r,c)$ to $(h,c)$ and costs
+\[
+  \underbrace{|r-h|}_{\text{step on}}\;\le\;1 .
+\]
+Vertical edges are always kept, so this part of the route exists.
+}
+
+\Panel[0.32]{%
+\begin{tikzpicture}[scale=.55]
+  \GHighway{6}{6}{2,5}{1,3,4,6}\GNums{6}
+  \draw[route] (1,-2)--(6,-2);
+  \draw[gray,dashed] (1,-6.35)--(1,-7) (6,-6.35)--(6,-7);
+  \draw[<->,thick] (1,-6.8)--(6,-6.8) node[midway,fill=white,font=\scriptsize]{$|c-c'|$};
+  \GU{3}{1}\GV{4}{6}
+\end{tikzpicture}
+\captionof{figure}{Phase 2: the ride.}\label{fig:a-phase2}
+}{%
+\textbf{Phase 2: riding costs nothing extra.} On the highway we go straight
+from $u$'s column $c$ to $v$'s column $c'$, which takes $|c-c'|$ steps
+(\cref{fig:a-phase2}). The full grid needs these sideways steps as well, so
+this phase is never a loss. We change column only once, on the highway; that
+is exactly what the zigzag of \cref{fig:a-zigzag} failed to do.
+}
+
+\begin{center}
+\begin{tikzpicture}[yscale=.62,xscale=.9]
+  \tikzset{lab/.style={font=\small}}
+  \begin{scope}
+    \node[lab] at (1.2,.9) {\textbf{A.} $u$ on the highway};
+    \draw[hwy] (0,-1)--(2.4,-1) node[right,black,lab]{$r=h$};
+    \draw[back] (0,-4)--(2.4,-4) node[right,black,lab]{$r'$};
+    \draw[route] (1.2,-1)--(1.2,-4);
+    \node[lab] at (1.2,-5) {extra: \textbf{0}};
+  \end{scope}
+  \begin{scope}[xshift=5.2cm]
+    \node[lab] at (1.2,.9) {\textbf{B.} highway on the way};
+    \draw[back] (0,-1)--(2.4,-1) node[right,black,lab]{$r$};
+    \draw[hwy] (0,-2)--(2.4,-2) node[right,black,lab]{$h$};
+    \draw[back] (0,-4)--(2.4,-4) node[right,black,lab]{$r'$};
+    \draw[route] (.6,-1)--(.6,-2); \draw[route] (.6,-2)--(1.8,-2); \draw[route] (1.8,-2)--(1.8,-4);
+    \node[lab] at (1.2,-5) {extra: \textbf{0}};
+  \end{scope}
+  \begin{scope}[xshift=10.4cm]
+    \node[lab] at (1.2,.9) {\textbf{C.} wrong direction};
+    \draw[hwy] (0,0)--(2.4,0) node[right,black,lab]{$h$};
+    \draw[back] (0,-1)--(2.4,-1) node[right,black,lab]{$r$};
+    \draw[back] (0,-4)--(2.4,-4) node[right,black,lab]{$r'$};
+    \draw[route] (.6,-1)--(.6,0); \draw[route] (.6,0)--(1.8,0); \draw[route] (1.8,0)--(1.8,-4);
+    \draw[red!80!black,line width=1pt] (1.2,-.5) ellipse (1.05 and .75);
+    \node[lab] at (1.2,-5) {$1$ wrong way $+$ $1$ back: extra \textbf{2}};
+  \end{scope}
+\end{tikzpicture}
+\captionof{figure}{Phase 3: where is the highway $h$, compared with the trip
+from row $r$ to row $r'$?}\label{fig:a-phase3}
+\end{center}
+
+\noindent\textbf{Phase 3: stepping off.} The step off goes vertically from
+$(h,c')$ to $(r',c')$ and costs $|h-r'|$. \Cref{fig:a-phase3} shows the three
+possible cases. (A) If $u$ is on the highway, the step off is just the normal
+vertical part of the trip. (B) If the highway lies between $r$ and $r'$, the
+step on and the step off together are exactly the $|r-r'|$ vertical steps the
+trip needs anyway. (C) If the highway lies on the wrong side, we went one row
+away from $v$ and must come back: one step the wrong way and one step back,
+circled in red. This is the entire $+2$. (If $r=r'$ and that row is not a
+highway, we are also in case C; if $v$ is above $u$, flip the figures.) In
+every case the worst case is ``walk back $1$, then do the normal trip'':
+\[
+  |h-r'|\;\le\;|h-r|+|r-r'|\;\le\;1+|r-r'| ,
+\]
+which is the triangle inequality: going from $h$ to $r'$ is never longer than
+going from $h$ to $r$ and then to $r'$.
+
+\begin{center}
+\begin{tikzpicture}[yscale=.85]
+  \tikzset{b/.style={draw=white,line width=1.2pt,minimum height=8mm,inner sep=0,
+    font=\small,text=white,anchor=west}}
+  \node[anchor=east] at (-.2,0) {highway route};
+  \node[b,fill=orange!85!black,minimum width=10mm] at (0,0) {$1$};
+  \node[b,fill=blue!70!black,minimum width=45mm] at (1,0) {ride $|c-c'|$};
+  \node[b,fill=orange!85!black,minimum width=10mm] at (5.5,0) {$1$};
+  \node[b,fill=green!50!black,minimum width=35mm] at (6.5,0) {$|r-r'|$};
+  \node[anchor=east] at (-.2,-1.4) {full grid};
+  \node[b,fill=blue!70!black,minimum width=45mm] at (1,-1.4) {$|c-c'|$};
+  \node[b,fill=green!50!black,minimum width=35mm] at (6.5,-1.4) {$|r-r'|$};
+  \node[text=orange!85!black] at (.5,-1.4) {$+1$};
+  \node[text=orange!85!black] at (6,-1.4) {$+1$};
+  \draw[decorate,decoration={brace,amplitude=5pt}] (0,.55)--(.95,.55)
+    node[midway,above=5pt,font=\small]{step on};
+  \draw[decorate,decoration={brace,amplitude=5pt}] (1.05,.55)--(5.45,.55)
+    node[midway,above=5pt,font=\small]{ride};
+  \draw[decorate,decoration={brace,amplitude=5pt}] (5.55,.55)--(10,.55)
+    node[midway,above=5pt,font=\small]{step off};
+\end{tikzpicture}
+\captionof{figure}{Adding up the three phases: the same blue and green blocks
+in both bars; the highway route has at most two extra orange steps.}\label{fig:a-sum}
+\end{center}
+
+\noindent\textbf{Adding up.} \Cref{fig:a-sum} puts the three phases side by
+side with the full-grid distance from \cref{lem:manhattan}:
+\[
+  d_R(u,v)\;\le\;\underbrace{1}_{\text{step on}}
+  +\underbrace{|c-c'|}_{\text{ride}}
+  +\underbrace{1+|r-r'|}_{\text{step off}}
+  \;=\;d_G(u,v)+2 .
+\]
+It is ``at most'' because cases A and B are cheaper. Every edge on the route is
+vertical or lies in the highway row $h$, so every edge was kept. This proves
+the feasibility part of \cref{thm:highway} for $d=2$:
+
+\begin{proof}[Proof of feasibility, in one paragraph]
+Let $u=(r,c)$, $v=(r',c')$, and pick $h\in H$ with $|r-h|\le1$. The route
+$(r,c)\to(h,c)\to(h,c')\to(r',c')$ uses only vertical edges and edges of row
+$h$, so it lies in $R$. Its length is
+$|r-h|+|c-c'|+|h-r'|\le|r-h|+|c-c'|+|h-r|+|r-r'|\le d_G(u,v)+2$.
+\end{proof}
+
+\Panel[0.32]{%
+\begin{tikzpicture}[scale=.45]
+  \GHighway{7}{7}{2,6}{1,3,4,5,7}\GNums{7}
+  \draw[route] (3,-4)--(3,-2); \draw[route] (3,-2)--(4,-2); \draw[route] (4,-2)--(4,-4);
+  \GU{4}{3}\GV{4}{4}
+\end{tikzpicture}
+\captionof{figure}{Highways $4$ rows apart: neighbours in row $4$ need
+$2+1+2=5$ steps.}\label{fig:a-sparse}
+}{%
+\textbf{Why not a highway every $4$ rows?} In \cref{fig:a-sparse} the
+highways are rows $2$ and $6$, and row $4$ is two rows away from both. Two
+neighbours $u,v$ in row $4$ were $1$ step apart; now they are $2+1+2=5$ steps
+apart, an increase of $4$, which is not allowed.
+
+\smallskip
+In general, if a non-highway row is $t$ rows from the nearest highway, two
+neighbours in it need a horizontal edge, which exists only on highways, so
+$d_R(u,v)\ge t+1+t$. Feasibility needs $2t+1\le3$, so $t\le1$: every row must
+be a highway or next to one, as in \cref{prop:highway}. A highway serves at most $3$ rows, so at least
+$\lceil n/3\rceil$ highways are needed, so the choice of $H$ is as small as
+possible. Designs that are not made of highways can do better
+(\cref{fig:grid4}).
+}
+
+\Panel[0.46]{%
+\begin{tikzpicture}[scale=.3]
+  \foreach \n/\xs/\list in {6/0/{2,5},7/7.5/{2,5,7},8/16/{2,5,8}}{
+    \begin{scope}[xshift=\xs cm]
+      \foreach \c in {1,...,\n}\draw[tree,line width=.8pt] (\c,-1)--(\c,-\n);
+      \foreach \r in \list \draw[hwy,line width=1.6pt] (1,-\r)--(\n,-\r);
+      \foreach \r in {1,...,\n}\foreach \c in {1,...,\n}\node[vtx,inner sep=.9pt] at (\c,-\r) {};
+    \end{scope}}
+  \node[font=\scriptsize] at (3.5,-9.5) {$n=6$: rows 2, 5};
+  \node[font=\scriptsize] at (11.5,-9.5) {$n=7$: rows 2, 5, 7};
+  \node[font=\scriptsize] at (20.5,-9.5) {$n=8$: rows 2, 5, 8};
+\end{tikzpicture}
+\captionof{figure}{Which rows, for any $n$.}\label{fig:a-anyn}
+}{%
+\textbf{Which rows, for any $n$, and how many edges?} Use rows $2,5,8,\dots$;
+if the last row is left out, which happens when $n\equiv1\pmod3$, make it a
+highway too (\cref{fig:a-anyn}). That is $\lceil n/3\rceil$ highways. The other
+$n-\lceil n/3\rceil=\lfloor 2n/3\rfloor$ rows each lose all $n-1$ horizontal
+edges:
+\[
+  \text{removed}=(n-1)\left\lfloor\tfrac{2n}{3}\right\rfloor
+  \quad\text{of}\quad 2n(n-1),
+\]
+a share of $\lfloor 2n/3\rfloor/(2n)$, exactly one third when $3$ divides $n$.
+For $n=3$ this is $4$ of $12$ edges (\cref{fig:a-3x3}); for $n=6$ it is $20$ of
+$60$.
+}
+
+%----------------------------------------------------------------------------
+\subsection{From 2D to \texorpdfstring{$d$}{d} dimensions}\label{app:split}
+
+\Panel[0.34]{%
+\begin{tikzpicture}[x={(1.4cm,0cm)},y={(.55cm,.35cm)},z={(0cm,1.1cm)}]
+  \foreach \x in {0,1,2}\foreach \y in {0,1,2}\draw[tree] (\x,\y,0)--(\x,\y,2);
+  \foreach \t in {0,1,2}{\draw[hwy] (0,\t,1)--(2,\t,1); \draw[hwy] (\t,0,1)--(\t,2,1);}
+  \foreach \x in {0,1,2}\foreach \y in {0,1,2}\foreach \z in {0,1,2}\node[vtx] at (\x,\y,\z) {};
+  \draw[route] (0,0,2)--(0,0,1); \draw[route] (0,0,1)--(2,0,1);
+  \draw[route] (2,0,1)--(2,2,1); \draw[route] (2,2,1)--(2,2,2);
+  \node[circle,fill=green!50!black,text=white,inner sep=1.2pt,font=\scriptsize\bfseries] at (0,0,2) {$u$};
+  \node[circle,fill=red!80!black,text=white,inner sep=1.2pt,font=\scriptsize\bfseries] at (2,2,2) {$v$};
+\end{tikzpicture}
+\captionof{figure}{In $[3]^{3}$ the highway is the middle floor; the trip from
+$u$ to $v$ takes $1+4+1=6=4+2$ steps.}\label{fig:a-3d}
+}{%
+\textbf{In 3D a highway becomes a floor.} Keep every vertical edge (the
+\emph{elevators}) and one full floor out of every three
+(\cref{fig:a-3d}). The proof does not change: step on by elevator to the
+highway floor (at most $1$), ride on that floor (no loss, since inside a full
+floor distances are as in the full grid by \cref{lem:manhattan}), and step off
+by elevator to $v$'s floor (at most $1$ extra, by the same three cases). In
+$[3]^{3}$ the other two floors lose their $12$ edges each, so the $54$ edges
+become $18$ elevator edges plus $12$ on the highway floor.
+
+\smallskip
+\textbf{In $d$ dimensions} the elevator is one axis, and the highways are the
+layers $x_1=h$, $h\in H$, each a full $(d-1)$-dimensional grid. There are
+$(d-1)(n-1)n^{d-1}$ edges along the highway axes, spread evenly over the
+$n$ layers, and the $\lfloor 2n/3\rfloor$ non-highway layers lose theirs. This
+gives the count in \cref{thm:highway}; \cref{tab:cube} works through it for
+$[3]^{3}$. More dimensions means more directions in
+which layers can be emptied, so the share removed grows with $d$.
+}
+
+\noindent\textbf{Several elevator axes.} Split the $d$ axes into two groups:
+$k$ \emph{elevator axes} $1,\dots,k$, and $d-k$ \emph{highway axes}
+$k+1,\dots,d$. The elevator part spans $k$ dimensions and the highway part
+spans the other $d-k$; neither is the whole grid. (With $k=1$ the elevator
+part is a line and each highway is a $(d-1)$-dimensional layer, as before.)
+Let $p(x)=(x_1,\dots,x_k)$ be the position of $x$ along the elevator axes, a
+point of the $k$-dimensional grid $[n]^{k}$, and let $D$ be a dominating set
+of $[n]^{k}$: every position is in $D$ or next to a position in $D$, the
+$k$-dimensional version of \cref{prop:highway}. Keep all edges along the
+elevator axes, everywhere, and the edges along the highway axes only at
+vertices $x$ with $p(x)\in D$. For example, in 3D with $k=2$ every plane
+spanned by axes $1$ and $2$ keeps all its edges, and edges along axis $3$
+survive only on the lines through the positions in $D$, like pillars. The same three phases work. Step on from $u$
+along axes $1,\dots,k$ to a vertex $w$ with $p(w)\in D$, at most one step.
+Ride inside $\{x:p(x)=p(w)\}$, where all edges along axes $k+1,\dots,d$ are
+kept, in $\sum_{i>k}|u_i-v_i|$ steps. Step off along axes $1,\dots,k$ to $v$;
+by \cref{lem:manhattan} in $[n]^{k}$ and the triangle inequality this costs at
+most $1+\sum_{i\le k}|u_i-v_i|$. So again $d_R(u,v)\le d_G(u,v)+2$. With $k=1$
+this is the highway construction. This is Theorem~1 of Erd\H{o}s
+et al.~\cite{erdos} with $H=[n]^{k}$, $L=[n]^{d-k}$ and $T=D$.
+
+
+%----------------------------------------------------------------------------
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=.62]
+  \begin{scope}
+    \foreach \i in {1,...,4}{\draw[tree] (\i,-1)--(\i,-4); \draw[tree] (1,-\i)--(4,-\i);}
+    \foreach \r in {2,4}\draw[hwy] (1,-\r)--(4,-\r);
+    \foreach \r in {1,3}{\draw[white,line width=2.4pt] (1,-\r)--(4,-\r);
+                         \draw[back] (1,-\r)--(4,-\r);}
+    \foreach \r in {1,...,4}\foreach \c in {1,...,4}\node[vtx] at (\c,-\r) {};
+    \node[font=\scriptsize] at (2.5,-4.7) {highways: $6$ removed};
+  \end{scope}
+  \begin{scope}[xshift=5.2cm]
+    \foreach \i in {1,...,4}{\draw[tree] (\i,-1)--(\i,-4); \draw[tree] (1,-\i)--(4,-\i);}
+    \foreach \a/\b in {{1,-1}/{4,-1}, {1,-2}/{1,-4}, {3,-2}/{3,-3},
+                       {2,-3}/{3,-3}, {4,-3}/{4,-4}}{
+      \draw[white,line width=2.4pt] (\a)--(\b); \draw[back] (\a)--(\b);}
+    \foreach \r in {1,...,4}\foreach \c in {1,...,4}\node[vtx] at (\c,-\r) {};
+    \node[font=\scriptsize] at (2.5,-4.7) {optimum: $8$ removed};
+  \end{scope}
+\end{tikzpicture}
+\caption{The full $4\times4$ grid: highways in rows $2$ and $4$ (left) and an
+optimal refinement (right); removed edges are dashed.}
+\label{fig:grid4}
+\end{figure}
+
+%----------------------------------------------------------------------------
+\section{Derivations of the Numbers in the Main Text}\label{app:derive}
+%----------------------------------------------------------------------------
+
+The main text states several closed forms and numbers without working them
+out. This appendix gives the steps, in the order of the main text. Every
+number below was also recomputed by our code.
+
+%----------------------------------------------------------------------------
+\subsection{Baseline algorithm (\texorpdfstring{\cref{sec:baseline}}{Section 1})}\label{app:d-base}
+
+\paragraph{Why $|E|<2|V|$.}
+Each edge has two endpoints, so the degrees add up to twice the number of
+edges: $\sum_{v}\deg(v)=2|E|$. In a grid every vertex has at most $4$
+neighbours, so $2|E|\le4|V|$, that is $|E|\le2|V|$. The inequality is strict
+because a corner of the grid has at most $2$ neighbours.
+
+\paragraph{Cost of one check.}
+One BFS visits each vertex and each edge a constant number of times:
+$O(|V|+|E|)$. \textsc{Check} runs one BFS per vertex and compares $|V|$ entries
+after each, so it costs $|V|\cdot O(|V|+|E|)$. With $|E|<2|V|$ this is
+$|V|\cdot O(3|V|)=O(|V|^{2})$.
+
+\paragraph{Observation~3: why at most $c=|E|-|V|+1$ edges can go.}
+A feasible $R$ is connected, because $\dM(u,v)$ is finite and $\dR(u,v)\le\dM(u,v)+2$.
+A connected graph on $|V|$ vertices has at least $|V|-1$ edges (a spanning
+tree has exactly $|V|-1$). So $R$ keeps at least $|V|-1$ of the $|E|$ edges,
+and at most $|E|-(|V|-1)=|E|-|V|+1$ are removed.
+
+\paragraph{The $2\times3$ example.}
+$|V|=6$ and $|E|=7$ (four horizontal and three vertical edges), so
+$c=7-6+1=2$. The search proceeds as follows.
+\begin{enumerate}\setlength\itemsep{0pt}
+\item \textsc{Check}$(\{e_1\})$: the top-left and top-middle vertices are now
+  joined by $e_2,e_6,e_4$, a path of length $3=1+2$; all other distances grow
+  by at most $2$ as well. It passes.
+\item \textsc{Check}$(\{e_1,e_2\})$: the top-left corner has only these two
+  edges, so it is cut off. It fails.
+\item \textsc{Check}$(\{e_1,e_3\})$: the top row is gone, but every top vertex
+  still reaches the bottom row in one step, and the bottom row is complete.
+  Two top vertices $j$ columns apart are now $j+2$ apart. It passes.
+\end{enumerate}
+Now $|\best|=2=c$, so the first cut-off ends the search after $3$ checks.
+Trying all sets of at most $2$ edges instead would cost
+$\binom70+\binom71+\binom72=1+7+21=29$ checks.
+
+\paragraph{Why the bound cut-off is safe: an example.}\label{app:d-cut}
+This illustrates the cut-off case of Part~2 in the proof of
+\cref{thm:exact}. Suppose $|E|=10$, the current set $P$ has $2$ edges,
+and the loop is about to try $e_7$, so $j=7$.
+\begin{itemize}\setlength\itemsep{0pt}
+\item From here only $e_7,e_8,e_9,e_{10}$ can still be added, that is
+  $|E|-j+1=10-7+1=4$ edges. Every set in this branch therefore has at most
+  $2+4=6$ edges.
+\item Suppose the best set found so far already has $|\best|=6$. Then
+  $|P|+(|E|-j+1)=6\le|\best|$, and the cut-off stops the branch.
+\item Nothing is lost. Any removable set $S$ skipped here consists of the
+  $2$ edges of $P$ plus edges chosen from $e_7,\dots,e_{10}$, so it has at most
+  $6$ edges. The search already holds a set of $6$ edges, which is at least as
+  large as $S$.
+\end{itemize}
+
+\paragraph{Theorem~5: why $N\le\sum_{k\le c}\binom{|E|}{k}\le2^{|E|}$.}
+$N$ counts removable sets. Each has at most $c$ edges (Observation~3), and
+there are $\binom{|E|}{k}$ sets of exactly $k$ edges, so
+$N\le\sum_{k=0}^{c}\binom{|E|}{k}$. Summing over all $k$ instead gives
+$\sum_{k=0}^{|E|}\binom{|E|}{k}=2^{|E|}$, the number of all subsets. On a grid
+maze $|E|<2|V|$, so $2^{|E|}<4^{|V|}=2^{2|V|}$, which is $2^{O(|V|)}$.
+
+\paragraph{The $4\times4$ numbers.}
+The full $4\times4$ grid has $|V|=16$ and $|E|=2\cdot4\cdot3=24$, so
+$c=24-16+1=9$. The number of subsets of at most $9$ edges is
+$\sum_{k=0}^{9}\binom{24}{k}=2{,}579{,}130$. The count of $17{,}453$ checks is
+measured: we counted the calls of \textsc{Check} in a run of the exact search.
+
+%----------------------------------------------------------------------------
+\subsection{DFS-timestamp heuristic (\texorpdfstring{\cref{sec:dfs}}{Section 2})}\label{app:d-dfs}
+
+\paragraph{Tree edges and back edges.}\label{app:d-back}
+Step~2 of \cref{sec:dfs} relies on Theorem~22.10 of Cormen et
+al.~\cite{clrs}:
+\begin{quote}
+In a depth-first search of an undirected graph, every edge is either a tree
+edge or a back edge.
+\end{quote}
+
+\paragraph{Why there are exactly $c$ back edges.}
+The DFS tree $T$ spans all $|V|$ vertices, so it has $|V|-1$ edges. The other
+$|E|-(|V|-1)=c$ edges are not in $T$, and each is a back edge.
+
+\paragraph{Cycle length~\eqref{eq:cycle}.}
+The tree path from the ancestor $a$ down to $b$ goes one level deeper per
+edge, so it has $\depth(b)-\depth(a)$ edges. Adding the back edge $\{a,b\}$
+closes the cycle, so $\ell(a,b)=\depth(b)-\depth(a)+1$.
+
+\paragraph{The $3\times3$ example.}
+The DFS from $(1,1)$ follows the tree
+$(1,1)\to(2,1)\to(2,2)$, then from $(2,2)$ the branches $(1,2)$,
+$(2,3)\to(1,3)$ and $(3,2)\to(3,1),(3,3)$. So $\depth(2,1)=1$ and
+$\depth(3,1)=4$, and the only back edge $\{(2,1),(3,1)\}$ has
+$\ell=4-1+1=4$. The maze has $9$ vertices and $9$ edges, so $c=9-9+1=1$. After
+the deletion, $8$ edges remain, which is the minimum $|V|-1$ for a connected
+graph.
+
+\paragraph{The $2\times3$ grid (\cref{fig:example}b).}
+The DFS tree is the path $(1,1),(1,2),(1,3),(2,3),(2,2),(2,1)$, with depths
+$0,\dots,5$. The back edge $\{(1,2),(2,2)\}$ has $\ell=4-1+1=4$ and is tried
+first; deleting it is fine. The back edge $\{(1,1),(2,1)\}$ has
+$\ell=5-0+1=6$. Deleting it as well would leave only the path, on which
+$(1,1)$ and $(2,1)$ are $5$ apart instead of $1$, so it stays. The result has
+$7-1=6$ edges, while the optimum (\cref{fig:exact}) has $5$.
+
+\paragraph{The example that is not inclusion-minimal.}
+Remove the edges $\{(1,1),(2,1)\}$ and $\{(3,2),(3,3)\}$ from the full
+$3\times3$ grid, leaving $10$ edges. Our implementation of \cref{alg:dfs}
+returns $9$ edges, including the tree edge $\{(2,1),(3,1)\}$. Deleting that
+edge from the output still satisfies~\eqref{eq:stretch} for all pairs, which we
+checked by BFS from every vertex. So a smaller feasible refinement exists
+inside the output, but the algorithm never tries tree edges.
+
+\paragraph{Theorem~7: why $O(|V|^{3})$ on grids.}
+$c=|E|-|V|+1<2|V|-|V|+1=|V|+1$, so $c\le|V|$. Each back edge costs
+$O(|V|(|V|+|E|))=O(|V|^{2})$. Multiplying gives
+$O(c\,|V|^{2})=O(|V|^{3})$.
+
+%----------------------------------------------------------------------------
+\subsection{Complete grids (\texorpdfstring{\cref{sec:ddim}}{Section 3})}\label{app:d-grid}
+
+\paragraph{$|V|$ and $|E|$.}
+A vertex is a choice of $d$ coordinates in $[n]$, so $|V|=n^{d}$. Fix an axis
+$a$. A line parallel to $a$ is fixed by its other $d-1$ coordinates, so there
+are $n^{d-1}$ such lines, and each has $n$ vertices and $n-1$ edges. Over all
+$d$ axes,
+\[
+  |E|=d\cdot n^{d-1}\cdot(n-1).
+\]
+For example $[5]^{2}$ has $2\cdot5\cdot4=40$ edges and $[3]^{3}$ has
+$3\cdot9\cdot2=54$.
+
+\paragraph{The highway set $H$ has $\lceil n/3\rceil$ layers, and $n-|H|=\lfloor 2n/3\rfloor$.}
+Write $n=3q+\rho$ with $\rho\in\{0,1,2\}$. The layers $2,5,8,\dots$ up to $n$
+are $2+3i$ for $i=0,1,\dots$ with $2+3i\le n$.
+\begin{center}\small
+\begin{tabular}{@{}cllll@{}}
+\toprule
+$\rho$ & layers in $H$ & $|H|$ & $\lceil n/3\rceil$ & $n-|H|=\lfloor 2n/3\rfloor$\\
+\midrule
+$0$ & $2,5,\dots,3q-1$ & $q$ & $q$ & $2q$\\
+$1$ & $2,5,\dots,3q-1$, and $n=3q+1$ & $q+1$ & $q+1$ & $2q$\\
+$2$ & $2,5,\dots,3q+2$ & $q+1$ & $q+1$ & $2q+1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+In each row every layer is in $H$ or next to it: the layers around $3i+2$ are
+$3i+1$ and $3i+3$, and the added layer $n=3q+1$ covers itself.
+
+\paragraph{Edges removed by the highways (\cref{thm:highway}).}
+The edges along the $d-1$ highway axes number $(d-1)(n-1)n^{d-1}$, by the
+count above. Each such edge keeps its value $x_1$ at both ends, so it lies in
+exactly one layer, and every layer holds the same number of them:
+$(d-1)(n-1)n^{d-1}/n=(d-1)(n-1)n^{d-2}$. The algorithm removes the
+highway-axis edges of the $n-|H|=\lfloor 2n/3\rfloor$ layers outside $H$:
+\[
+  \text{removed}=\left\lfloor\tfrac{2n}{3}\right\rfloor(d-1)(n-1)\,n^{d-2},
+  \qquad
+  \frac{\text{removed}}{|E|}
+  =\frac{\lfloor 2n/3\rfloor(d-1)(n-1)n^{d-2}}{d\,(n-1)\,n^{d-1}}
+  =\frac{d-1}{d}\cdot\frac{\lfloor 2n/3\rfloor}{n}.
+\]
+Some values from \cref{tab:ddim}: $[5]^{2}$: $3\cdot1\cdot4\cdot1=12$;
+$[20]^{2}$: $13\cdot1\cdot19\cdot1=247$; $[8]^{3}$: $5\cdot2\cdot7\cdot8=560$;
+$[4]^{6}$ with one elevator axis: $2\cdot5\cdot3\cdot256=7680$.
+
+\emph{Worked example: $[3]^{3}$} (\cref{fig:a-3d}). Think of it as a building
+with $3$ floors, each a $3\times3$ grid. Every highway-axis edge keeps the
+floor number at both ends, so it lies on exactly one floor.
+\begin{center}\small
+\captionof{table}{Counting the edges the highways remove from $[3]^{3}$.}\label{tab:cube}
+\begin{tabular}{@{}lr@{}}
+\toprule
+All edges, $d(n-1)n^{d-1}=3\cdot2\cdot9$ & $54$\\
+Elevator (vertical) edges, all kept, $(n-1)n^{d-1}=2\cdot9$ & $18$\\
+Highway-axis edges, $(d-1)(n-1)n^{d-1}=2\cdot2\cdot9$ & $36$\\
+Per floor, $36/3$ (the edges of a $3\times3$ grid) & $12$\\
+Highway floors $H$ & $\{2\}$\\
+Non-highway floors, $\lfloor 2n/3\rfloor$ & $2$\\
+\midrule
+Removed, $2\cdot12$ & $24$\\
+Kept, $18$ elevator $+\ 12$ on the highway floor & $30$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The same steps for $[5]^{3}$: $2\cdot4\cdot25=200$ highway-axis edges, $40$
+per floor (a $5\times5$ grid), $H=\{2,5\}$, so $3$ non-highway floors and
+$3\cdot40=120$ removed, the entry in \cref{tab:ddim}.
+
+\paragraph{The share in 2D tends to $\tfrac13$.}
+For $d=2$ the share is $\tfrac12\cdot\lfloor 2n/3\rfloor/n=\lfloor 2n/3\rfloor/(2n)$.
+If $3$ divides $n$ this is $\tfrac{2n/3}{2n}=\tfrac13$ exactly. Otherwise
+$\lfloor 2n/3\rfloor\ge(2n-2)/3$, so the share is at least
+$\tfrac13-\tfrac1{3n}$, which tends to $\tfrac13$.
+
+\paragraph{The $[4]^{6}$ entry with $k=2$.}
+Here the highway-axis edges number $4\cdot3\cdot4^{5}=12{,}288$. The set
+$D=\{(1,2),(2,4),(3,1),(4,3)\}$ dominates the $4\times4$ grid: each of its
+positions covers itself and its neighbours, and together they cover all $16$
+positions. This gives $12{,}288\cdot\tfrac{12}{16}=9216$, the value in
+\cref{tab:ddim}. Each position covers at most $5$ positions (itself and $4$
+neighbours), so at least $\lceil16/5\rceil=4$ are needed and no smaller
+dominating set exists,
+so this is the best split with $k=2$. We checked the result on all pairs by
+BFS. Our experiment's randomised greedy search had only found a set with
+$|D|=5$, which removes $12{,}288\cdot\tfrac{11}{16}=8448$.
+
+\paragraph{The upper bound column of \cref{tab:ddim}.}
+It is $c=|E|-|V|+1$ (\cref{obs:cyc}), with $|V|=n^{d}$ and $|E|=d(n-1)n^{d-1}$.
+\begin{center}\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$d$ & $n$ & $|V|$ & $|E|$ & $c$\\
+\midrule
+2 & 3 & 9 & 12 & 4\\
+2 & 4 & 16 & 24 & 9\\
+2 & 5 & 25 & 40 & 16\\
+2 & 6 & 36 & 60 & 25\\
+2 & 20 & 400 & 760 & 361\\
+3 & 5 & 125 & 300 & 176\\
+3 & 8 & 512 & 1344 & 833\\
+4 & 3 & 81 & 216 & 136\\
+4 & 5 & 625 & 2000 & 1376\\
+5 & 3 & 243 & 810 & 568\\
+6 & 3 & 729 & 2916 & 2188\\
+6 & 4 & 4096 & 18432 & 14337\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Discussion numbers.}
+\begin{itemize}\setlength\itemsep{0pt}
+\item \emph{$n=3$ is optimal.} The highways remove $\lfloor 6/3\rfloor\cdot1\cdot2\cdot1=4$ edges,
+  and the upper bound is $c=12-9+1=4$.
+\item \emph{The upper bound in 2D is below $\tfrac12$.} $c/|E|=\frac{(n-1)^{2}}{2n(n-1)}=\frac{n-1}{2n}$.
+\item \emph{Highways stay below $\tfrac23$.} Since $\lfloor 2n/3\rfloor\le 2n/3$, the
+  share is at most $\frac{d-1}{d}\cdot\frac23<\frac23$.
+\item \emph{$[3]^{3}$ has $28$ independent cycles:} $|E|=54$, $|V|=27$, so
+  $c=54-27+1=28$. The exact search may have to consider up to
+  $\sum_{k\le28}\binom{54}{k}$ sets, more than $10^{15}$. The highways remove $24$
+  (\cref{tab:cube}), so the best refinement of $[3]^{3}$ removes between $24$
+  and $28$ edges.
+\item \emph{About $4$ minutes for $5\times5$:} measured, $248$ seconds on our
+  machine, against $0.4$ seconds for $4\times4$ (\cref{sec:exp}).
+\end{itemize}
+
+%----------------------------------------------------------------------------
+\section{AI Contributions}\label{app:ai}
+%----------------------------------------------------------------------------
+
+We used one AI tool throughout the project: Claude (Anthropic), run as Claude
+Code inside the project repository, so that it could read and edit files and
+run Python. We held about ten sessions with it. This
+appendix is based on the saved logs of those sessions and on the commit
+history. The code and the full development history may be accessed at
+\url{https://github.com/pratheesh1/adm}. Following the assignment, we separate standard techniques, ideas that
+came from us, and ideas that came from the AI, and we say how each AI
+suggestion was checked and whether it was kept.
+
+\subsection{How the AI was used}
+
+\begin{itemize}
+\item \textbf{Code.} The AI wrote most of the Python on our instructions: the
+  first edge-by-edge search, the
+  DFS-timestamp heuristic, the 3D maze code, the adjacency-list input format,
+  the plots, the dimension experiments, the exact search and the
+  highway algorithm. We chose what to build and the interfaces, for example
+  the format \texttt{\{vertex: [neighbours]\}} for every algorithm.
+\item \textbf{Ideas.} When we asked open-ended questions about variations of
+  the problem and further directions, the AI answered with lists of options,
+  and we chose among them (\cref{sec:ai-ideas}).
+\item \textbf{Literature.} The AI searched for related work and gave us the
+  standard names of the problem (additive $2$-spanner, $2$-detour subgraph),
+  which led us to Liestman and Shermer~\cite{ls-grid,ls-additive} and Erd\H{o}s
+  et al.~\cite{erdos}. Several of these papers were paywalled for the AI; we
+  downloaded them and gave it the PDFs to read.
+\item \textbf{Understanding and writing.} When we could not follow the
+  highway proof, we asked the AI to explain it step by step; the appendix
+  figures grew out of that (\cref{sec:ai-visual}). The AI also drafted this report
+  section by section. We read each section and asked for
+  changes before moving on (for example, the notation $|V|$ and $|E|$).
+\item \textbf{Rewriting the report.} This report is a near-complete rewrite of
+  an earlier draft, which is kept in the repository under
+  \texttt{archive/report/}. We started again from an empty document and
+  rebuilt it one section at a time with the AI. The baseline became an exact
+  search, the DFS-timestamp section and the extension to $d$-dimensional
+  grids were written anew, the appendices and the experimental evaluation
+  were added, and most of the earlier text was dropped. The code was
+  reorganised in the same way: the earlier scripts are archived, and the
+  submitted programs were rewritten to match the report.
+\item \textbf{Simpler and intuitive proofs.} The AI's first optimality proof for the exact
+  search (\cref{thm:exact}) was an induction over the prefixes of an optimal
+  set. After working through it until we understood why it holds, we saw
+  that the same idea could be argued more simply, and prompted the AI to
+  use more intuitive arguments. The proof now looks only at the longest
+  prefix of a removable set that the search visits, and asks why the search
+  stopped there. We also asked for worked examples of the steps we found
+  hard, such as the cut-off example in \cref{app:d-cut}.
+\end{itemize}
+
+\subsection{The visual proofs of Appendix A}\label{sec:ai-visual}
+
+The figures and step-by-step proofs in \cref{app:proofs} were developed in
+conversation with the AI, as we tried to understand intuitively the results
+and arguments behind the highway construction. They present Theorem~1 of
+Erd\H{o}s et al.~\cite{erdos}, specialised to complete grids, in a form we
+could follow; they are not new theorems.
+
+
+\subsection{Where the ideas came from}\label{sec:ai-ideas}
+
+\begin{center}\small
+\begin{tabular}{@{}p{0.27\linewidth}p{0.14\linewidth}p{0.52\linewidth}@{}}
+\toprule
+Component & Origin & How it arose and how it was checked\\
+\midrule
+All-pairs BFS check; monotonicity; backtracking with pruning &
+Standard &
+Textbook techniques~\cite{clrs}. The AI applied them; correctness proofs in
+\cref{sec:baseline}.\\
+Exact search (\cref{alg:exact}) &
+Us, then AI &
+We noticed that our planned baseline was a heuristic and asked for an exact
+method. The AI sketched a branch-and-bound search and later rewrote it to
+extend removable sets in index order. We had the optimality proof
+simplified to a longest-prefix argument. The submitted implementation was
+checked against brute force on all 559 connected mazes of the $2\times3$,
+$3\times3$ and $2\times4$ grids.\\
+DFS-timestamp heuristic (\cref{sec:dfs}) &
+Us (idea), AI (design) &
+We asked for a traversal-timestamp approach. The AI used the standard facts
+that every non-tree edge is a back edge~\cite{clrs}, that timestamps identify
+the ancestor, and that depths give the cycle length, and proposed the shortest-cycle-first order.\\
+Unit-square filter; parity remark &
+AI &
+Suggested in a list of speed-ups: a removed edge needs a detour of length
+$3$, and grids are bipartite, so stretch is always even. Both are short
+arguments we checked by hand. Neither is included in this version of the
+report.\\
+3D mazes, then $d$ dimensions &
+Us &
+We proposed 3D mazes and later asked how removability changes as the
+dimension grows on complete grids. The AI noted that with adjacency lists the
+algorithms do not depend on the dimension.\\
+Highway construction (\cref{thm:highway}) &
+AI, then us &
+The AI proposed keeping every column and every third row when we asked about
+complete grids, tested it, and wrote a first proof. Keeping every fourth row
+was also tested and fails. We then directed and curated the proof, the
+algorithm (\cref{alg:highway}) and their later revisions from that first
+version: we asked for the construction to be stated for every $n$, for a
+step-by-step visual proof, and for the algorithm, and we cut or reworded
+claims we could not verify. Checked on all pairs by BFS.\\
+$k$ elevator axes with dominating sets &
+Literature (Erd\H{o}s et al.), applied by AI &
+This is Theorem~1 of Erd\H{o}s et al.~\cite{erdos} with a dominating set.
+The AI proposed applying it to $[n]^{d}$ with two elevator axes, where it
+beats one axis on $[4]^5$ ($1728$ against $1536$) and $[4]^6$ ($9216$ against
+$7680$). Checked on all pairs by BFS.\\
+Random mazes of growing size; weighted edges &
+Us &
+Our questions. For weighted edges the AI showed that uniform weights $\ge2$
+allow no removals, which is why we kept unit weights.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Errors and our own role}
+
+The AI made mistakes, and finding them was part of our work. Its first
+algorithm, presented as a brute-force search, was a one-pass greedy method. We
+planned to use the DFS-timestamp method as the baseline and learned only by
+asking directly that it is not exact, which is why \cref{sec:baseline} uses an
+exact search. The AI first described the highway pattern as an original
+contribution and withdrew the claim after searching the literature; the
+feasibility part is a special case of Erd\H{o}s et al.~\cite{erdos}, so we do
+not claim it as new. It also flagged that an early exact search started from a
+bound that is invalid in 3D, and in drafting it mislabelled one grid and
+misdescribed one example, which we caught on reading. We chose the directions
+to pursue (an exact baseline, the timestamp approach, higher dimensions,
+random mazes and weights), decided which suggestions to drop (other lattices,
+tori and counting optimal refinements), and read the papers. We made every
+effort to verify that the references and results in this report are accurate,
+and included no argument that we were not convinced of ourselves.
+
+\end{document}

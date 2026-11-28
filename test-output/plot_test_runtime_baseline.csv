@@ -1,0 +1,9 @@
+case,V,E,algorithm,removed,kept,feasible,seconds
+"Full 2x2 grid (Figure 6, warm-up: one deleted edge costs 2)",4,4,exact,1,3,True,3.3e-05
+Full 2x3 grid (Figure 1: exact optimum; Figure 2b: timestamp),6,7,exact,2,5,True,3.1e-05
+3x3 maze from the problem statement (Figure 2a),9,9,exact,1,8,True,3.4e-05
+"3x3 maze, full grid minus {(1,1),(2,1)} and {(3,2),(3,3)} (Section 2.2)",9,10,exact,2,8,True,4.5e-05
+"Full 2x5 grid (Figure 7, warm-up: detours add up)",10,13,exact,4,9,True,8.5e-05
+Full 3x3 grid (Figure 8: one highway in row 2),9,12,exact,4,8,True,7.6e-05
+Full 4x4 grid (Figure 5; Figure 18: highways and the optimum),16,24,exact,8,16,True,0.383031
+Full 5x5 grid (Figure 3: highways in rows 2 and 5),25,40,exact,14,26,True,247.802077

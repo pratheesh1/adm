@@ -1,0 +1,32 @@
+# 3x3 maze from the problem statement (Figure 2a). Report: exact removes 1, timestamp removes 1 [exact: removed 1]
+{(1,1):[(2,1)],(1,2):[(2,2)],(1,3):[(2,3)],(2,1):[(1,1),(3,1)],(2,2):[(1,2),(2,3),(3,2)],(2,3):[(1,3),(2,2)],(3,1):[(2,1),(3,2)],(3,2):[(2,2),(3,1),(3,3)],(3,3):[(3,2)]}
+# Full 2x3 grid (Figures 1 and 2b). Report: exact removes 2, timestamp removes 1 [exact: removed 2]
+{(1,1):[(2,1)],(1,2):[(2,2)],(1,3):[(2,3)],(2,1):[(1,1),(2,2)],(2,2):[(1,2),(2,1),(2,3)],(2,3):[(1,3),(2,2)]}
+# 3x3 maze that is the full grid minus {(1,1),(2,1)} and {(3,2),(3,3)} (Section 2.2). Report: timestamp keeps 9 edges [exact: removed 2]
+{(1,1):[(1,2)],(1,2):[(1,1),(2,2)],(1,3):[(2,3)],(2,1):[(3,1)],(2,2):[(1,2),(2,3),(3,2)],(2,3):[(1,3),(2,2),(3,3)],(3,1):[(2,1),(3,2)],(3,2):[(2,2),(3,1)],(3,3):[(2,3)]}
+# Complete grid [3]^2 (Table 1). Report: exact removes 4, timestamp removes 2, highway removes 4 [exact: removed 4]
+{(1,1):[(2,1)],(1,2):[(2,2)],(1,3):[(2,3)],(2,1):[(1,1),(2,2)],(2,2):[(1,2),(2,1),(2,3),(3,2)],(2,3):[(1,3),(2,2)],(3,1):[(3,2)],(3,2):[(2,2),(3,1),(3,3)],(3,3):[(3,2)]}
+# Complete grid [4]^2 (Table 1). Report: exact removes 8, timestamp removes 6, highway removes 6 [exact: removed 8]
+{(1,1):[(2,1)],(1,2):[(2,2)],(1,3):[(2,3)],(1,4):[(2,4)],(2,1):[(1,1),(2,2)],(2,2):[(1,2),(2,1),(2,3),(3,2)],(2,3):[(1,3),(2,2),(2,4)],(2,4):[(1,4),(2,3),(3,4)],(3,1):[(3,2)],(3,2):[(2,2),(3,1),(4,2)],(3,3):[(3,4),(4,3)],(3,4):[(2,4),(3,3)],(4,1):[(4,2)],(4,2):[(3,2),(4,1),(4,3)],(4,3):[(3,3),(4,2),(4,4)],(4,4):[(4,3)]}
+# Complete grid [5]^2 (Table 1). Report: exact removes 14, timestamp removes 9, highway removes 12 [exact: removed 14]
+{(1,1):[(2,1)],(1,2):[(2,2)],(1,3):[(2,3)],(1,4):[(2,4)],(1,5):[(2,5)],(2,1):[(1,1),(2,2)],(2,2):[(1,2),(2,1),(2,3),(3,2)],(2,3):[(1,3),(2,2),(2,4)],(2,4):[(1,4),(2,3),(2,5)],(2,5):[(1,5),(2,4),(3,5)],(3,1):[(3,2)],(3,2):[(2,2),(3,1),(3,3),(4,2)],(3,3):[(3,2),(4,3)],(3,4):[(3,5),(4,4)],(3,5):[(2,5),(3,4)],(4,1):[(4,2)],(4,2):[(3,2),(4,1),(5,2)],(4,3):[(3,3),(4,4)],(4,4):[(3,4),(4,3),(4,5),(5,4)],(4,5):[(4,4)],(5,1):[(5,2)],(5,2):[(4,2),(5,1),(5,3)],(5,3):[(5,2),(5,4)],(5,4):[(4,4),(5,3),(5,5)],(5,5):[(5,4)]}
+# Complete grid [3]^3 (Table 2). Report: highway removes 24 [exact: skipped]
+None
+# Complete grid [6]^2 (Table 1). Report: timestamp removes 15, highway removes 20 [exact: skipped]
+None
+# Complete grid [3]^4 (Table 1). Report: timestamp removes 79, highway removes 108 [exact: skipped]
+None
+# Complete grid [5]^3 (Table 1). Report: timestamp removes 98, highway removes 120 [exact: skipped]
+None
+# Complete grid [3]^5 (Table 1). Report: timestamp removes 311, highway removes 432 [exact: skipped]
+None
+# Complete grid [20]^2 (Table 1). Report: timestamp removes 228, highway removes 247 [exact: skipped]
+None
+# Complete grid [8]^3 (Table 1). Report: timestamp removes 441, highway removes 560 [exact: skipped]
+None
+# Complete grid [5]^4 (Table 1). Report: timestamp removes 711, highway removes 900 [exact: skipped]
+None
+# Complete grid [3]^6 (Table 1). Report: timestamp removes 1168, highway removes 1620 [exact: skipped]
+None
+# Complete grid [4]^6 (Table 1, one elevator axis (footnote)). Report: highway removes 7680 [exact: skipped]
+None

@@ -1,2 +1,8 @@
 __pycache__
-*.png
+.DS_Store
+report/*.aux
+report/*.log
+report/*.fls
+report/*.fdb_latexmk
+report/*.out
+report/*.synctex.gz
